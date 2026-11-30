@@ -1,0 +1,1701 @@
+<title>回路 Kairo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+1:wght@400;500;700&family=M+PLUS+1+Code:wght@400;700&display=swap">
+<style>
+/* Layout: a dark room with the monitor on the left (on top, sticky, on
+   phones) and a rack of pale aluminium panels on the right. Panels carry a
+   thin colour band for their family; cables sag between square image jacks
+   and round control jacks. Deliberately single-theme: pictures are judged
+   against a dark surround, and the panels are a physical object, not chrome. */
+:root{
+  --room:#121110; --rail:#1c1b19; --well:#090908; --ink-l:#ebe6dc; --dim-l:#a49e92; --faint-l:#6c675e;
+  --panel:#d9d5cc; --panel2:#cbc6bb; --ink:#1a1916; --dim:#5b574f; --line:rgba(26,25,22,.16);
+  --src:#2f5f9f; --fx:#b9542f; --mix:#5f7f33; --ctl:#7c55a0; --out:#2a2926;
+  --hot:#f2b13a; --rec:#ff4b3e;
+  --f-disp:"Dela Gothic One","Hiragino Sans","Yu Gothic",sans-serif;
+  --f-body:"M PLUS 1","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+  --f-mono:"M PLUS 1 Code",ui-monospace,Menlo,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--room);color:var(--ink-l);font-family:var(--f-body);font-size:14px;line-height:1.55;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:.38}
+:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.app{max-width:1600px;margin:0 auto;padding-left:max(16px, env(safe-area-inset-left,0px));padding-right:max(16px, env(safe-area-inset-right,0px));padding-block:16px 40px;display:flex;flex-direction:column;gap:14px}
+.top{display:flex;align-items:flex-end;gap:8px 22px;flex-wrap:wrap}
+.top h1{margin:0;display:flex;align-items:baseline;gap:10px;line-height:1}
+.top .ttl{font-family:var(--f-disp);font-weight:400;font-size:clamp(40px,6vw,58px);letter-spacing:.04em}
+.top .nm{font-family:var(--f-mono);font-size:12px;letter-spacing:.4em;color:var(--dim-l)}
+.top p{margin:0;color:var(--dim-l);max-width:72ch;min-width:0;flex:1 1 320px;text-wrap:pretty;font-size:13.5px}
+
+.main{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:18px;align-items:start}
+@media (max-width:1000px){.main{grid-template-columns:minmax(0,1fr)}}
+.mon{display:flex;flex-direction:column;gap:8px;min-width:0;--maxh:calc(100vh - 200px)}
+@media (min-width:1001px) and (min-height:640px){.mon{position:sticky;top:calc(env(safe-area-inset-top,0px) + 10px)}}
+@media (max-width:1000px){
+  .mon{position:sticky;top:env(safe-area-inset-top,0px);z-index:6;background:var(--room);padding-block:6px;margin-top:-6px;border-bottom:1px solid #2a2825;--maxh:34vh}
+  body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--room)}
+  .readout{display:none}
+}
+.stage{position:relative;display:flex;justify-content:center;align-items:center;background:var(--well);border-radius:3px;min-height:180px;overflow:hidden}
+#cv{display:block;max-width:100%;width:min(100%, calc(var(--maxh) * var(--asp,1.333)));height:auto;background:#000}
+.stage:not(.loaded) #cv{visibility:hidden}
+.empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:18px;text-align:center;color:var(--dim-l);font-size:13px}
+.empty b{font-family:var(--f-disp);font-weight:400;font-size:clamp(20px,3vw,28px);color:var(--ink-l);letter-spacing:.06em}
+.empty p{margin:0;max-width:40ch;text-wrap:pretty}
+.stage.on{outline:2px dashed var(--hot);outline-offset:-8px}
+.cueTag{position:absolute;right:8px;top:8px;font-family:var(--f-mono);font-size:11.5px;background:rgba(0,0,0,.65);color:var(--hot);padding:2px 8px;border-radius:3px}
+.recBadge{position:absolute;top:8px;left:8px;font-family:var(--f-mono);font-size:12px;color:#fff;background:rgba(0,0,0,.6);padding:3px 9px;border-radius:3px;display:flex;align-items:center;gap:7px}
+.recBadge i{width:8px;height:8px;border-radius:50%;background:var(--rec);animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.2}}
+@media (prefers-reduced-motion:reduce){.recBadge i{animation:none}}
+.transport{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.grow{flex:1}
+.msgRow{display:flex;align-items:center;gap:8px;min-height:1.4em}
+.msg{margin:0;font-size:12.5px;color:var(--dim-l);text-wrap:pretty;flex:1;min-width:0}
+.msg.err{color:#ffb3a4}
+.readout{margin:0;font-family:var(--f-mono);font-size:11px;color:var(--faint-l);font-variant-numeric:tabular-nums}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px 12px;border-radius:4px;border:1px solid #3a3733;background:var(--rail);font-size:13px;line-height:1.25;white-space:nowrap;color:var(--ink-l)}
+.btn:hover:not(:disabled){border-color:#6a655c}
+.btn.primary{background:var(--hot);color:#1a1206;border-color:transparent;font-weight:700}
+.btn.small{padding:3px 9px;font-size:12px}
+.btn.rec{border-color:rgba(255,75,62,.5);color:#ffd0ca}
+.btn.rec[aria-pressed="true"]{background:var(--rec);color:#fff;border-color:transparent}
+.btn .dot{width:9px;height:9px;border-radius:50%;background:var(--rec)}
+.btn.rec[aria-pressed="true"] .dot{background:#fff}
+.btn.dice{color:var(--hot);border-color:rgba(242,177,58,.5)}
+.die{display:inline-grid;grid-template-columns:repeat(3,3px);grid-template-rows:repeat(3,3px);gap:1.5px;padding:2px;border:1.5px solid currentColor;border-radius:3px}
+.die i{width:3px;height:3px;border-radius:50%;background:currentColor}
+.die i:nth-child(1){grid-area:1/1}.die i:nth-child(2){grid-area:1/3}.die i:nth-child(3){grid-area:2/2}.die i:nth-child(4){grid-area:3/1}.die i:nth-child(5){grid-area:3/3}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+.bench{display:flex;flex-direction:column;gap:10px;min-width:0}
+.srcRow{display:flex;gap:10px;align-items:stretch;flex-wrap:wrap}
+.slots{display:grid;grid-template-columns:repeat(3,minmax(0,92px));gap:8px}
+.slot{display:flex;flex-direction:column;gap:3px;min-width:0}
+.drop{position:relative;aspect-ratio:4/3;width:100%;border-radius:3px;border:1px dashed #4a4640;background:var(--well);overflow:hidden;display:flex;align-items:center;justify-content:center;padding:0;color:var(--faint-l);font-size:11px}
+.drop.full{border-style:solid;border-color:#6a655c}
+.drop.on{border:2px solid var(--hot)}
+.drop img,.drop video,.drop canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.drop .ltr{position:absolute;left:5px;top:2px;z-index:1;font-family:var(--f-mono);font-weight:700;font-size:13px;color:#fff;text-shadow:0 1px 3px #000}
+.slot .meta{display:flex;gap:4px;font-size:10.5px;color:var(--faint-l);min-width:0}
+.slot .meta span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--f-mono)}
+.slot .x{border:0;background:none;color:var(--faint-l);padding:0;font-size:10.5px;text-decoration:underline}
+.outSet{display:flex;flex-direction:column;gap:6px;justify-content:center;font-size:12px;color:var(--dim-l)}
+.outSet select{background:var(--rail);border:1px solid #3a3733;border-radius:3px;padding:2px 4px;margin-left:4px}
+.patchBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.patchBar .lab{font-size:12px;color:var(--faint-l)}
+.presets{display:flex;flex-wrap:wrap;gap:4px}
+.presets button{padding:3px 9px;border-radius:3px;border:1px solid #3a3733;background:var(--rail);font-size:12.5px}
+.presets button:hover{border-color:var(--hot)}
+.hint{margin:0;font-size:12px;color:var(--faint-l);text-wrap:pretty}
+.palette{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;padding:10px;background:var(--rail);border:1px solid #33302c;border-radius:4px}
+.palette h3{grid-column:1/-1;margin:6px 0 0;font-size:11.5px;font-weight:500;color:var(--faint-l);letter-spacing:.1em}
+.palette h3:first-child{margin-top:0}
+.palette button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;padding:6px 8px;border-radius:3px;border:1px solid #3a3733;background:var(--room);border-top:3px solid var(--k)}
+.palette button b{font-family:var(--f-disp);font-weight:400;font-size:15px}
+.palette button span{font-size:10.5px;color:var(--dim-l);line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+/* the rack */
+.rackWrap{position:relative;padding:10px;background:repeating-linear-gradient(0deg,#161513 0 2px,#1b1a17 2px 4px);border-radius:4px;min-height:200px}
+.rack{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:10px;align-items:start;position:relative;z-index:1}
+@media (max-width:520px){.rack{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.rackWrap{padding:6px}}
+.cables{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible}
+.cables path{fill:none;stroke-linecap:round}
+.cables .shadow{stroke:rgba(0,0,0,.45)}
+.mod{--k:var(--fx);background:linear-gradient(180deg,var(--panel),var(--panel2));color:var(--ink);border-radius:4px;border-top:4px solid var(--k);padding:6px 7px 7px;display:flex;flex-direction:column;gap:5px;min-width:0;box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 2px 6px rgba(0,0,0,.4);position:relative}
+.mod.cat-src{--k:var(--src)}.mod.cat-mix{--k:var(--mix)}.mod.cat-ctl{--k:var(--ctl)}.mod.cat-out{--k:var(--out)}
+.mod.cue{outline:2px solid var(--hot);outline-offset:2px}
+.mod.flash{animation:flash .9s ease-out}
+@keyframes flash{from{box-shadow:0 0 0 3px var(--hot)}to{box-shadow:0 2px 6px rgba(0,0,0,.4)}}
+.mod header{display:flex;align-items:baseline;gap:5px;min-width:0}
+.mod header b{font-family:var(--f-disp);font-weight:400;font-size:17px;line-height:1.1}
+.mod header i{font-style:normal;font-family:var(--f-mono);font-size:9.5px;color:var(--dim);letter-spacing:.06em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mod header .grow{flex:1}
+.mod header button{border:0;background:none;padding:0 2px;font-size:11px;color:var(--dim);line-height:1.2}
+.mod header button.cueB{font-family:var(--f-mono);border:1px solid var(--line);border-radius:3px;padding:0 5px}
+.mod header button.cueB[aria-pressed="true"]{background:var(--hot);border-color:transparent;color:#1a1206}
+.mod header button.x{font-size:14px}
+.mod .desc{margin:0;font-size:10.5px;line-height:1.4;color:var(--dim);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.scope{display:block;width:100%;height:auto;background:#000;border-radius:2px;aspect-ratio:var(--asp,1.333)}
+.trace{display:block;width:100%;height:34px;background:#1d1c19;border-radius:2px}
+.jrow{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.jrow.outs{justify-content:flex-end}
+.jl{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--dim)}
+.jk{width:16px;height:16px;flex:0 0 16px;border:2px solid #2b2925;background:#0c0c0b;cursor:pointer;padding:0;position:relative;touch-action:none}
+.jk.cv{border-radius:50%}
+.jk.img{border-radius:2px}
+.jk::after{content:"";position:absolute;inset:3px;border-radius:inherit;background:#3a3732}
+.jk.on::after{background:var(--c,#888)}
+.jk.out{border-color:#000;background:#2a2824}
+.jk.armed{box-shadow:0 0 0 3px var(--hot)}
+.rack.arming .jk.ok{animation:pulse .8s ease-in-out infinite alternate}
+.rack.arming .jk:not(.ok):not(.armed){opacity:.3}
+@keyframes pulse{from{box-shadow:0 0 0 1px var(--hot)}to{box-shadow:0 0 0 4px var(--hot)}}
+.knobs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 4px}
+.kn{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;position:relative}
+.kn .jk{position:absolute;left:0;top:0;width:13px;height:13px;flex-basis:13px;border-width:1.5px}
+.kn .jk::after{inset:2.5px}
+.dial{--v:.5;--e:.5;width:38px;height:38px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#55524c,#1f1e1b 70%);box-shadow:0 2px 3px rgba(0,0,0,.45),0 0 0 3px #bdb8ad;position:relative;touch-action:none;cursor:ns-resize}
+.dial::before{content:"";position:absolute;left:50%;top:4px;width:3px;height:13px;margin-left:-1.5px;background:#f4efe4;border-radius:2px;transform-origin:50% 15px;transform:rotate(calc(var(--v) * 270deg - 135deg))}
+.dial.cvon::after{content:"";position:absolute;left:50%;top:-6px;width:2px;height:8px;margin-left:-1px;background:var(--hot);transform-origin:50% 25px;transform:rotate(calc(var(--e) * 270deg - 135deg))}
+.dial:focus-visible{outline:2px solid var(--hot)}
+.kn label{font-size:10px;line-height:1.2;color:var(--dim);text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kn output{font-family:var(--f-mono);font-size:9.5px;color:var(--ink);min-height:1.1em}
+.kn select{width:100%;font-size:11px;background:#eeeae2;color:var(--ink);border:1px solid var(--line);border-radius:3px;padding:2px 2px;margin-top:12px}
+.kn.choice{justify-content:flex-start}
+.kn .amt{width:100%;margin:0;height:14px}
+.knobs.mini .dial{width:26px;height:26px}
+.knobs.mini .dial::before{top:2px;height:9px;transform-origin:50% 11px}
+.knobs.mini{grid-template-columns:repeat(4,minmax(0,1fr))}
+.kn.now .dial{box-shadow:0 2px 3px rgba(0,0,0,.45),0 0 0 3px var(--hot)}
+.pad{position:relative;width:100%;aspect-ratio:1.6;background:#1d1c19;border-radius:3px;touch-action:none;cursor:crosshair}
+.pad i{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--hot);pointer-events:none}
+.pad.down{box-shadow:inset 0 0 0 2px var(--hot)}
+.mbtn{align-self:flex-start;border:1px solid #2b2925;background:#2b2925;color:#f0ebe1;border-radius:3px;padding:2px 9px;font-size:11.5px}
+.mbtn[aria-pressed="true"]{background:var(--hot);color:#1a1206;border-color:transparent}
+.mod .note{margin:0;font-size:10px;color:#8a4b1e}
+footer{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:11.5px;color:var(--faint-l)}
+
+</style>
+<div class="app">
+  <header class="top">
+    <h1><span class="ttl">回路</span><span class="nm">KAIRO</span></h1>
+    <p>写真や動画を、音の回路のように通す画像の楽器です。遅延・櫛形フィルタ・粒・ビットクラッシュ・折り返し・リング変調・ボコーダー・データモッシュ・反応拡散などの部品をケーブルでつなぎます。つなぐ順番と帰還（出力を前に戻す配線）で、出てくるものが変わります。</p>
+  </header>
+
+  <main class="main">
+    <section class="mon" aria-label="画面">
+      <div class="stage" id="stage">
+        <canvas id="cv" width="720" height="540"></canvas>
+        <div class="empty" id="empty">
+          <b>素材を入れる</b>
+          <p>写真か動画を A に入れると、回路を通った絵がここに出ます。B と C も使えます。ここへドロップしても入ります。</p>
+          <div class="row"><button class="btn primary" type="button" data-pick="0">A を入れる</button><button class="btn" type="button" data-pick="1">B を入れる</button></div>
+        </div>
+        <div class="cueTag" id="cueTag" hidden></div>
+        <div class="recBadge" id="recBadge" hidden><i></i><span id="recTime">00:00</span></div>
+      </div>
+      <div class="transport">
+        <button class="btn" type="button" id="play" aria-pressed="true">一時停止</button>
+        <button class="btn dice" type="button" id="rollPatch" title="配線の型から選び直して、新しい回路を作る"><span class="die" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>回路を振る</button>
+        <button class="btn" type="button" id="rollKnobs" title="配線はそのままで、つまみだけ振る">つまみを振る</button>
+        <span class="grow"></span>
+        <button class="btn" type="button" id="still">静止画</button>
+        <button class="btn rec" type="button" id="rec" aria-pressed="false"><span class="dot"></span><span id="recLabel">録画</span></button>
+      </div>
+      <div class="msgRow"><p class="msg" id="msg" role="status"></p><button class="btn small" type="button" id="undo" hidden>元に戻す</button></div>
+      <p class="readout" id="readout"></p>
+    </section>
+
+    <section class="bench" aria-label="回路">
+      <div class="srcRow">
+        <div class="slots" id="slots"></div>
+        <div class="outSet">
+          <label>縦横 <select id="aspect"><option value="a">素材</option><option value="1:1">1:1</option><option value="4:5">4:5</option><option value="9:16">9:16</option><option value="16:9">16:9</option></select></label>
+          <label>長辺 <select id="res"><option value="540">540</option><option value="720">720</option><option value="1080">1080</option></select></label>
+        </div>
+      </div>
+      <div class="patchBar">
+        <span class="lab">回路の例</span>
+        <div class="presets" id="presets"></div>
+        <span class="grow"></span>
+        <button class="btn small" type="button" id="addBtn" aria-expanded="false">＋ 部品を足す</button>
+        <button class="btn small" type="button" id="clearBtn">全部外す</button>
+      </div>
+      <div class="palette" id="palette" hidden></div>
+      <p class="hint" id="patchHint">端子を一つ押してから、つなぎたい端子を押すと線がつながります。つながった入力端子を押すと外れます。□ は画像、○ は制御の信号です。</p>
+      <div class="rackWrap" id="rackWrap">
+        <div class="rack" id="rack"></div>
+        <svg class="cables" id="cables" aria-hidden="true"></svg>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>つまみは上下にドラッグ、ダブルクリックで初期値。制御の線がつながったつまみには、揺れている今の値が細い針で出ます。</span>
+    <span>帰還ループは一こま遅れで回ります。録画は MP4（使えないブラウザでは WebM）、毎秒 30 こま。</span>
+  </footer>
+  <input type="file" id="file0" accept="image/*,video/*" hidden>
+  <input type="file" id="file1" accept="image/*,video/*" hidden>
+  <input type="file" id="file2" accept="image/*,video/*" hidden>
+</div>
+
+<script>
+// Kairo engine: runs a patch of image modules on WebGL2, one pass (or a few)
+// per module per frame, in the order the patch compiler gives. Cables that
+// run backwards read the producer's previous frame.
+
+function KairoEngine(cv) {
+  const gl = cv.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true, premultipliedAlpha: false, powerPreference: 'high-performance' });
+  if (!gl) return null;
+  let HALF = !!gl.getExtension('EXT_color_buffer_float');
+
+  const VS = `#version 300 es
+in vec2 aPos; out vec2 vUv;
+void main(){ vUv = aPos*.5+.5; gl_Position = vec4(aPos,0.,1.); }`;
+
+  const COMMON = `float lum(vec3 c){ return dot(c, vec3(.2126,.7152,.0722)); }
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
+vec2 hash22(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); p3 += dot(p3, p3.yzx+33.33); return fract((p3.xx+p3.yz)*p3.zy); }
+float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(hash12(i),hash12(i+vec2(1,0)),f.x), mix(hash12(i+vec2(0,1)),hash12(i+vec2(1,1)),f.x), f.y); }
+float fbm(vec2 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*vnoise(p); p=p*2.03+17.1; a*=.5; } return s/.9375; }
+vec3 toYCC(vec3 c){ float y=dot(c,vec3(.299,.587,.114)); return vec3(y, (c.b-y)*.564+.5, (c.r-y)*.713+.5); }
+vec3 fromYCC(vec3 v){ float y=v.x, cb=v.y-.5, cr=v.z-.5; return vec3(y+1.403*cr, y-.344*cb-.714*cr, y+1.773*cb); }
+// Sample a texture through a fit transform. lod is a blur level in OUTPUT
+// pixels; the source's own extra resolution is added so a 4000px photo is
+// not aliased onto a 1080px frame.
+vec3 sampT(sampler2D s, vec4 x, vec2 uv, float lod){
+  vec2 u = uv*x.xy + x.zw;
+  vec2 ts = vec2(textureSize(s,0));
+  float L = max(0., log2(ts.y*x.y/uRes.y)) + lod;
+  if (lod < .5) return textureLod(s,u,L).rgb;
+  vec2 d = exp2(L)/ts*.7;
+  return .25*(textureLod(s,u+vec2(d.x,d.y*.35),L).rgb + textureLod(s,u+vec2(-d.x*.35,d.y),L).rgb
+            + textureLod(s,u-vec2(d.x,d.y*.35),L).rgb + textureLod(s,u-vec2(-d.x*.35,d.y),L).rgb);
+}`;
+
+  const FS_MOD = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2DArray;
+in vec2 vUv; out vec4 o;
+uniform vec2 uRes;
+uniform sampler2D uI0, uI1, uI2, uI3, uSelf, uFlow, uPerm, uST;
+uniform sampler2DArray uHist;
+uniform ivec4 uC;
+uniform float uP[12];
+uniform int uMode;
+uniform float uAsp, uTime, uSeed, uHead, uHN, uRange, uLB;
+uniform vec4 uXF;
+${COMMON}
+float bayer4(vec2 p){ int m[16] = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return float(m[int(p.y)*4+int(p.x)]); }
+vec3 T(int k, vec2 u, float l){ if (k==0) return textureLod(uI0,u,l).rgb; if (k==1) return textureLod(uI1,u,l).rgb; if (k==2) return textureLod(uI2,u,l).rgb; return textureLod(uI3,u,l).rgb; }
+bool has(int k){ return uC[k]==1; }
+vec3 I(int k, vec2 u){ return has(k) ? T(k,u,0.) : vec3(0.); }
+vec3 IB(int k, vec2 u, float l){ if (!has(k)) return vec3(0.); if (l<.5) return T(k,u,l); vec2 d = exp2(l)/uRes*.7;
+  return .25*(T(k,u+vec2(d.x,d.y*.35),l)+T(k,u+vec2(-d.x*.35,d.y),l)+T(k,u-vec2(d.x,d.y*.35),l)+T(k,u-vec2(-d.x*.35,d.y),l)); }
+float Pm(int i){ return uP[i]; }
+int ch(int i, int n){ return int(clamp(uP[i],0.,1.)*float(n-1)+.5); }
+vec2 asp(vec2 v){ return v*vec2(1./uAsp,1.); }
+mat2 rot(float a){ return mat2(cos(a),sin(a),-sin(a),cos(a)); }
+vec3 hueRot(vec3 c, float a){ float y = dot(c,vec3(.299,.587,.114)), i = dot(c,vec3(.596,-.274,-.322)), q = dot(c,vec3(.211,-.523,.312));
+  float ci = cos(a)*i-sin(a)*q, cq = sin(a)*i+cos(a)*q; return vec3(y+.956*ci+.621*cq, y-.272*ci-.647*cq, y-1.106*ci+1.703*cq); }
+float wave(float x, float s){ float f = fract(x), si = .5+.5*sin(6.2831853*x), tr = 1.-abs(2.*f-1.), sa = f, sq = step(.5,f);
+  return s<1./3. ? mix(si,tr,s*3.) : s<2./3. ? mix(tr,sa,(s-1./3.)*3.) : mix(sa,sq,(s-2./3.)*3.); }
+float fold1(float v){ return 1.-abs(mod(v,2.)-1.); }
+vec2 fold2(vec2 v){ return vec2(fold1(v.x), fold1(v.y)); }
+vec3 carrier(vec2 uv){
+  if (has(1)) return T(1,uv,0.);
+  float f = exp2(Pm(0)*7.), a = Pm(1)*3.14159; vec2 c = vec2((uv.x-.5)*uAsp, uv.y-.5);
+  return vec3(.5+.5*sin(6.2832*(dot(c,vec2(cos(a),sin(a)))*f + uTime*.15)));
+}
+void main(){
+  vec2 uv = vUv; vec3 col = vec3(0.);
+  if (uMode==0) {                     // source
+    float zf = exp2((Pm(1)-.5)*4.);
+    vec2 u = .5+(uv-.5)/zf+vec2(Pm(2)-.5, Pm(3)-.5);
+    col = has(0) ? textureLod(uI0, u*uXF.xy+uXF.zw, max(0., uLB-log2(zf))).rgb : vec3(0.);
+    if (Pm(11)>.5) col = textureLod(uSelf, uv, 0.).rgb;
+  } else if (uMode==1) {              // oscillator, with FM from an image
+    float f = exp2(Pm(0)*7.), a = Pm(1)*3.14159;
+    vec2 c = vec2((uv.x-.5)*uAsp, uv.y-.5);
+    float x = dot(c, vec2(cos(a),sin(a)))*f + Pm(3) + uTime*(Pm(6)-.5)*1.5;
+    float fm = has(0) ? (lum(T(0,uv,0.))-.5)*Pm(4)*6. : 0.;
+    for (int k=0;k<3;k++) col[k] = wave(x+fm+float(k)*Pm(5)*.33, Pm(2));
+  } else if (uMode==2) {              // noise fields
+    float sc = exp2(Pm(0)*5.)*.8, t = uTime*Pm(1)*.6;
+    vec2 p = vec2(uv.x*uAsp, uv.y)*sc + uSeed*13.;
+    int kind = ch(3,3), oct = 1+int(Pm(2)*5.);
+    for (int k=0;k<3;k++) {
+      vec2 q = p + float(k)*vec2(5.2,1.3)*Pm(4);
+      float v = 0., amp = .5, norm = 0.;
+      for (int j=0;j<6;j++) {
+        if (j>=oct) break;
+        float n;
+        if (kind==1) { vec2 ip = floor(q), fp = fract(q); float d = 9.;
+          for (int yy=-1;yy<=1;yy++) for (int xx=-1;xx<=1;xx++) { vec2 g = vec2(xx,yy), h = hash22(ip+g), r = g+.5+.45*sin(t*1.7+6.283*h)-fp; d = min(d,dot(r,r)); }
+          n = sqrt(d); }
+        else { n = vnoise(q+t*vec2(.7,-.5)); if (kind==2) n = 1.-abs(2.*n-1.); }
+        v += n*amp; norm += amp; amp *= .5; q = q*2.03+17.1;
+      }
+      col[k] = v/norm;
+    }
+    if (kind!=1) col = clamp((col-.5)*1.8+.5,0.,1.);
+  } else if (uMode==3) {              // tape echo
+    vec3 x = I(0,uv);
+    vec2 c = rot((Pm(2)-.5)*.25)*((uv-.5)*vec2(uAsp,1.))/(1.+(Pm(1)-.5)*.16);
+    vec2 su = c*vec2(1./uAsp,1.)+.5-vec2(Pm(3)-.5, Pm(4)-.5)*.06;
+    vec3 pr = clamp(hueRot(textureLod(uSelf,su,0.).rgb, (Pm(5)-.5)*1.6)*Pm(0)*1.02, 0., 1.);
+    int way = ch(6,3);
+    col = way==0 ? 1.-(1.-x)*(1.-pr) : way==1 ? max(x,pr) : abs(x-pr);
+  } else if (uMode==4) {              // comb filter
+    int taps = 2+int(Pm(0)*10.);
+    float gap = Pm(1)*Pm(1)*.25, a = Pm(2)*3.14159, pitch = (Pm(5)-.5)*.16;
+    vec2 dir = asp(vec2(cos(a),sin(a)));
+    bool alt = ch(4,2)==1;
+    vec3 acc = vec3(0.); float w = 0.;
+    for (int k=0;k<12;k++) { if (k>=taps) break; float fk = float(k);
+      vec2 u = .5+(uv-.5)/(1.+pitch*fk)-dir*gap*fk;
+      float g = pow(Pm(3),fk)*((alt && k%2==1) ? -1. : 1.);
+      acc += (I(0,u)-.5)*g; w += abs(g); }
+    col = clamp(.5+acc/max(w,1e-3)*(alt ? 2.5 : 1.), 0., 1.);
+  } else if (uMode==5) {              // granular
+    float sz = mix(4.,160.,Pm(0)*Pm(0)), spray = Pm(1)*.6, zf = exp2((Pm(4)-.5)*3.), rate = Pm(6)*Pm(6)*25., win = Pm(7);
+    vec2 px = uv*uRes, scan = vec2(Pm(2),Pm(3));
+    int lat = win<.05 ? 1 : 2;
+    vec3 acc = vec3(0.); float ws = 0.;
+    for (int l=0;l<2;l++) { if (l>=lat) break;
+      vec2 g = px/sz+float(l)*.5, cid = floor(g), f = fract(g)-.5;
+      float ep = floor(uTime*rate+hash12(cid+float(l)*17.3+uSeed)*7.);
+      vec2 h = hash22(cid*1.37+ep*3.17+float(l)*9.1);
+      float on = step(hash12(cid*.71+ep*5.3+2.2), Pm(5));
+      vec2 src = scan+(h-.5)*2.*spray+f*sz/uRes*zf;
+      float hann = pow(max(0.,cos(f.x*3.14159)*cos(f.y*3.14159)),2.);
+      float wv = mix(1.,hann,win)*on;
+      acc += I(0,src)*wv; ws += wv; }
+    col = acc/max(ws,1e-4)*clamp(ws*1.6,0.,1.);
+  } else if (uMode==6) {              // bitcrush
+    float levels = exp2(1.+floor(Pm(0)*6.99))-1., bs = 1.+floor(Pm(1)*Pm(1)*63.), ang = Pm(4)*1.5708;
+    vec2 px = rot(ang)*(uv*uRes), cell = floor(px/bs);
+    vec2 jit = (hash22(cell+uSeed)-.5)*Pm(2)*bs*2.;
+    vec3 c = I(0, (rot(-ang)*((cell+.5)*bs+jit))/uRes);
+    float d = (bayer4(mod(floor(px),4.))/16.-.47)*Pm(3);
+    col = floor(c*levels+.5+d)/levels;
+  } else if (uMode==7) {              // wavefolder
+    int wh = ch(2,3); vec2 u = uv;
+    if (wh>=1) u = fold2((uv-.5)*(1.+Pm(3)*6.)+.5+(Pm(1)-.5)*.5);
+    vec3 c = I(0,u);
+    if (wh!=1) { vec3 v = c*(1.+Pm(0)*Pm(0)*14.)+(Pm(1)-.5)*2.+Pm(4)*vec3(0.,.33,.66); col = vec3(fold1(v.r),fold1(v.g),fold1(v.b)); }
+    else col = c;
+  } else if (uMode==8) {              // waveshaper
+    vec3 c = I(0,uv), x = (c-.5)*2.+(Pm(3)-.5)*2.;
+    float dr = 1.+Pm(0)*Pm(0)*30.; int cv = ch(1,3);
+    vec3 y = cv==0 ? tanh(x*dr) : cv==1 ? clamp(x*dr,-1.,1.) : sin(x*dr);
+    float as = (Pm(2)-.5)*1.8;
+    y = max(y,0.)*(1.+as)+min(y,0.)*(1.-as);
+    col = mix(.5+.5*clamp(y,-1.,1.), c, Pm(4));
+  } else if (uMode==9) {              // ring modulation
+    vec3 x = I(0,uv), r; int way = ch(2,3);
+    if (way==2) { float l = lum(x)*6.2832; r = carrier(uv+asp(vec2(cos(l),sin(l)))*.05); }
+    else { vec3 c = carrier(uv); r = way==0 ? .5+(x-.5)*(c-.5)*4. : x*c*1.6; }
+    col = mix(x, clamp(r,0.,1.), Pm(3));
+  } else if (uMode==10) {             // resonant filter
+    float L = Pm(0)*7.;
+    vec3 x = I(0,uv), b1 = IB(0,uv,L), b2 = IB(0,uv,L+1.4);
+    vec3 lp = b1, bp = b1-b2+.5, hp = x-b1+.5;
+    float ty = Pm(2);
+    vec3 r = ty<.5 ? mix(lp,bp,ty*2.) : mix(bp,hp,(ty-.5)*2.);
+    r += (b1-b2)*Pm(1)*Pm(1)*8.;
+    col = clamp(.5+(r-.5)*(.4+Pm(3)*2.), 0., 1.);
+  } else if (uMode==11) {             // vocoder
+    float L = 1.+Pm(0)*6.;
+    vec3 m = I(0,uv), mL = IB(0,uv,L), m2 = IB(0,uv,L*.5);
+    vec3 cL = has(1) ? IB(1,uv,L) : vec3(lum(mL));
+    float det = lum(m-mL)+lum(m2-mL)*Pm(2);
+    col = clamp(cL+det*(.5+Pm(1)*4.), 0., 1.);
+  } else if (uMode==12) {             // gate / sidechain
+    vec3 x = I(0,uv), k = has(1) ? T(1,uv,0.) : x, alt = I(2,uv);
+    float kl = lum(k); if (ch(3,2)==1) kl = 1.-kl;
+    float s = Pm(1)*.5+.002;
+    col = ch(2,2)==0 ? mix(alt, x, smoothstep(Pm(0)-s, Pm(0)+s, kl)) : mix(x, alt, smoothstep(Pm(0)-.5-s, Pm(0)+.5+s, kl));
+  } else if (uMode==13) {             // databending
+    vec3 a = I(0,uv), b;
+    if (has(1)) b = T(1,uv,0.);
+    else { vec2 px = floor(uv*uRes/exp2(Pm(3)*5.)); uint xy = uint(px.x)^uint(px.y); b = vec3(float(xy&255u), float((xy>>1u)&255u), float((xy*3u)&255u))/255.; }
+    uvec3 ia = uvec3(clamp(a,0.,1.)*255.+.5), ib = uvec3(clamp(b,0.,1.)*255.+.5);
+    uint sh = uint(Pm(2)*7.99); ib = ((ib<<sh)|(ib>>(8u-sh)))&255u;
+    int op = ch(0,6); uvec3 r;
+    if (op==0) r = ia^ib; else if (op==1) r = ia&ib; else if (op==2) r = ia|ib; else if (op==3) r = (ia+ib)&255u; else if (op==4) r = (ia-ib)&255u;
+    else { uvec3 s = ib&7u; r = ((ia<<s)|(ia>>(8u-s)))&255u; }
+    uint keep = uint(1.+floor(Pm(1)*7.99)); r &= (255u<<(8u-keep))&255u;
+    vec3 c = vec3(r)/255.; int chn = ch(4,3);
+    col = chn==1 ? c.gbr : chn==2 ? vec3(lum(c)) : c;
+  } else if (uMode==14) {             // datamosh
+    vec3 x = I(0,uv);
+    vec2 fl = (texture(uFlow,uv).rg-.5)*2.5*uRange; fl.x /= uAsp;
+    vec3 pr = textureLod(uSelf, uv-fl*(.4+Pm(1)*2.5), 0.).rgb;
+    col = Pm(11)>.5 ? x : mix(pr, x, Pm(0)*Pm(0)*.4);
+  } else if (uMode==15) {             // reaction-diffusion, coloured
+    float v = clamp(texture(uST,uv).g*3.,0.,1.);
+    col = mix(vec3(v), I(0,uv)*(.35+v*1.2), Pm(5));
+  } else if (uMode==16) {             // ink carried by a curl field
+    float t = uTime*.07, sc = exp2(Pm(2)*3.5)*.8, e = .02;
+    vec2 p = vec2(uv.x*uAsp, uv.y)*sc;
+    vec2 v = vec2(fbm(p+vec2(0.,e)+t)-fbm(p-vec2(0.,e)+t), -(fbm(p+vec2(e,0.)+t)-fbm(p-vec2(e,0.)+t)))/(2.*e);
+    vec2 su = uv-asp(v)*Pm(1)*Pm(1)*.012, d = (1.+Pm(4)*3.)/uRes;
+    vec3 pr = .25*(textureLod(uSelf,su+vec2(d.x,0.),0.).rgb+textureLod(uSelf,su-vec2(d.x,0.),0.).rgb+textureLod(uSelf,su+vec2(0.,d.y),0.).rgb+textureLod(uSelf,su-vec2(0.,d.y),0.).rgb);
+    pr *= 1.-Pm(3)*Pm(3)*.1;
+    vec3 x = I(0,uv);
+    col = ch(5,2)==0 ? 1.-(1.-pr)*(1.-x*Pm(0)*.6) : mix(pr, x, Pm(0)*smoothstep(.25,.75,lum(x)));
+  } else if (uMode==17) {             // coordinate maps
+    int way = ch(0,5); vec2 c = vec2(Pm(2),Pm(3)); float rep = 1.+floor(Pm(4)*7.), amt = Pm(1), sp = uTime*(Pm(5)-.5)*.6;
+    vec2 d = (uv-c)*vec2(uAsp,1.); float r = length(d), a = atan(d.y,d.x); vec2 u;
+    if (way==0) u = vec2(fract(a/6.2832*rep+.5+sp), clamp(r*(.6+amt*2.4),0.,1.));
+    else if (way==1) { float aa = (uv.x+sp)*6.2832*rep, rr = uv.y*(.2+amt)*.9; u = c+asp(vec2(cos(aa),sin(aa))*rr); }
+    else if (way==2) { float lr = log(max(r,1e-4)); u = vec2(fract(lr*(.3+amt*1.2)-sp*2.), fract(a/6.2832*rep+lr*.15)); }
+    else if (way==3) { float tw = amt*8.*(1.-smoothstep(0.,.8,r))+sp*3.; u = c+asp(rot(tw)*d); }
+    else u = fold2((uv-c)*(1.+amt*3.)*rep*.5+.5+sp*.2);
+    col = I(0,u);
+  } else if (uMode==18) {             // slit-scan time
+    int sh = ch(1,5);
+    float f = sh==0 ? uv.y : sh==1 ? uv.x : sh==2 ? clamp(length((uv-.5)*vec2(uAsp,1.))*1.4,0.,1.) : sh==3 ? (has(1) ? lum(T(1,uv,0.)) : uv.y) : clamp((fbm(vec2(uv.x*uAsp,uv.y)*3.+uTime*.05)-.5)*2.2+.5,0.,1.);
+    if (Pm(2)>.01) { float s = floor(mix(24.,2.,Pm(2))); f = min(floor(f*s)/(s-1.),1.); }
+    float dd = min(f*Pm(0)*(uHN-1.), uHN-1.001), d0 = floor(dd), fr = dd-d0;
+    col = mix(texture(uHist,vec3(uv,mod(uHead-d0+uHN*4.,uHN))).rgb, texture(uHist,vec3(uv,mod(uHead-d0-1.+uHN*4.,uHN))).rgb, fr);
+  } else if (uMode==19) {             // sample and hold along rows
+    float ang = Pm(2)*3.14159;
+    vec2 c = rot(-ang)*vec2((uv.x-.5)*uAsp, uv.y-.5);
+    float th = mix(1.,40.,Pm(4)*Pm(4))/uRes.y, row = floor(c.y/th);
+    float ep = floor(uTime*Pm(3)*12.+hash12(vec2(row,3.))*5.);
+    float h1 = hash12(vec2(row,ep)), h2 = hash12(vec2(row,ep+7.1));
+    float span = Pm(1)*uAsp*1.2, xs = (h2-.5)*uAsp*1.2;
+    col = I(0,uv);
+    if (h1<Pm(0) && c.x>xs && c.x<xs+span) {
+      vec2 hp = rot(ang)*vec2(xs,(row+.5)*th);
+      vec3 hc = I(0, vec2(hp.x/uAsp+.5, hp.y+.5));
+      if (lum(hc)>=Pm(5)) col = hc;
+    }
+  } else if (uMode==20) {             // four-channel mixer
+    int way = ch(4,5); vec3 acc = way==4 ? vec3(1.) : vec3(0.); int n = 0;
+    for (int k=0;k<4;k++) { if (!has(k)) continue; n++; vec3 v = T(k,uv,0.)*Pm(k)*1.5;
+      if (way==0) acc += v; else if (way==1) acc = 1.-(1.-acc)*(1.-clamp(v,0.,1.)); else if (way==2) acc = max(acc,v); else if (way==3) acc = abs(acc-v); else acc *= v*1.3; }
+    col = n==0 ? vec3(0.) : clamp(acc,0.,1.);
+  } else if (uMode==22) {             // sorted cells
+    float n = floor(mix(4.,32.,Pm(0)));
+    vec2 cell = min(floor(uv*n), vec2(n-1.));
+    vec2 src = floor(texelFetch(uPerm, ivec2(cell), 0).rg*255.+.5);
+    col = I(0, (src+fract(uv*n))/n);
+  } else {                            // output
+    col = I(0,uv);
+  }
+  o = vec4(clamp(col,0.,1.),1.);
+}`;
+
+  const FS_RD = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uS, uIn; uniform vec2 uSz; uniform float uF, uK, uInf, uTime; uniform int uInit, uHasIn;
+float lum(vec3 c){ return dot(c, vec3(.2126,.7152,.0722)); }
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
+void main(){
+  vec2 px = 1./uSz;
+  float il = uHasIn==1 ? lum(textureLod(uIn, vUv, 2.).rgb) : .5;
+  if (uInit==1) { float v = step(.985, hash12(floor(vUv*uSz/3.)+fract(uTime)*91.)) + (uHasIn==1 ? step(.62,il)*step(.9,hash12(floor(vUv*uSz)+7.)) : 0.); o = vec4(1.,clamp(v,0.,1.),0.,1.); return; }
+  vec2 s = texture(uS,vUv).rg;
+  vec2 lap = -s + .2*(texture(uS,vUv+vec2(px.x,0.)).rg+texture(uS,vUv-vec2(px.x,0.)).rg+texture(uS,vUv+vec2(0.,px.y)).rg+texture(uS,vUv-vec2(0.,px.y)).rg)
+           + .05*(texture(uS,vUv+px).rg+texture(uS,vUv-px).rg+texture(uS,vUv+vec2(px.x,-px.y)).rg+texture(uS,vUv+vec2(-px.x,px.y)).rg);
+  float f = uF+(il-.5)*uInf*.03, uvv = s.x*s.y*s.y;
+  float u = s.x + lap.x - uvv + f*(1.-s.x);
+  float v = s.y + .5*lap.y + uvv - (uK+f)*s.y + uInf*il*il*.002;
+  o = vec4(clamp(u,0.,1.), clamp(v,0.,1.), 0., 1.);
+}`;
+
+  const FS_COPY = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform vec2 uRes; uniform sampler2D uP; uniform vec4 uXP;
+${COMMON}
+void main(){ o = vec4(sampT(uP,uXP,vUv,0.), 1.); }`;
+
+  const FS_SHOW = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform int uFlip;
+void main(){ vec2 u = uFlip==1 ? vec2(vUv.x,1.-vUv.y) : vUv; o = vec4(textureLod(uTex,u,0.).rgb,1.); }`;
+
+  // the next three shaders are Kishimi's, unchanged: its mixing modes and its block-matching flow
+  const FS_STAGE = `#version 300 es
+precision highp float; precision highp sampler2DArray;
+in vec2 vUv; out vec4 o;
+uniform vec2 uRes;
+uniform sampler2D uP, uQ, uF, uFlow;
+uniform sampler2DArray uHist;
+uniform vec4 uXP, uXQ, uXF;
+uniform int uKP, uKQ, uKF, uMode;
+uniform float uT, uA, uB, uC, uTime, uAsp, uHead, uHN, uRange, uSeed;
+${COMMON}
+vec3 P(vec2 uv, float l){ return uKP==1 ? vec3(0.) : sampT(uP,uXP,uv,l); }
+vec3 Q(vec2 uv, float l){ return uKQ==1 ? vec3(0.) : sampT(uQ,uXQ,uv,l); }
+vec3 Fc(vec2 uv, float l){
+  if (uKF==0) return sampT(uF,uXF,uv,l);
+  if (uKF==2) return vec3(clamp((fbm(vec2(uv.x*uAsp,uv.y)*3.+vec2(uTime*.031,-uTime*.023)+uSeed*7.)-.5)*2.2+.5,0.,1.));
+  if (uKF==3) return vec3(uv.y);
+  if (uKF==4) return vec3(clamp(length((uv-.5)*vec2(uAsp,1.))*1.35,0.,1.));
+  return vec3(0.);
+}
+float F(vec2 uv, float l){ return lum(Fc(uv,l)); }
+vec2 asp(vec2 v){ return v*vec2(1./uAsp,1.); }
+float bayer4(vec2 p){
+  int m[16] = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);
+  return float(m[int(p.y)*4+int(p.x)]);
+}
+void main(){
+  vec2 uv = vUv; float t = uT; vec3 col;
+  if (uMode==0) {            // flow: carry P's shapes onto Q's along matched patches
+    vec2 fl = (texture(uFlow,uv).rg-.5)*2.5*uRange; fl.x /= uAsp;
+    vec3 a = P(uv-fl*t,0.), b = Q(uv+fl*(1.-t),0.);
+    // with the noise field the switch is a fine stipple (a few px) that grows
+    // into blobs as 混ざり方 rises, so the warp stays visible underneath
+    float n;
+    if (uKF==2) { float g = mix(1.5,70.,smoothstep(0.,.7,uC)); n = clamp((fbm(uv*uRes/g+uSeed*7.)-.5)*2.2+.5,0.,1.); }
+    else n = F(uv,1.);
+    float s = mix(.015,.35,uC), tt = t*(1.+2.*s)-s;
+    float m = 1.-smoothstep(tt-s,tt+s,n);
+    m = mix(m, t, smoothstep(.75,1.,uC));
+    col = mix(a,b,m);
+  } else if (uMode==1) {     // threshold: F's brightness is the order of replacement
+    float f = F(uv,0.), bands = 1.+floor(uA*9.99);
+    float g = abs(fract(f*bands*.5+.5)*2.-1.);
+    float s = mix(.003,.2,uB*uB), tt = t*(1.+2.*s)-s;
+    float m = 1.-smoothstep(tt-s,tt+s,g);
+    vec3 p = P(uv,0.), q = Q(uv,0.);
+    col = mix(p,q,m);
+    float sw = .004+.06*uC;
+    float seam = (1.-smoothstep(0.,sw,abs(g-tt)))*step(.001,uC)*step(.001,t)*step(t,.999);
+    col = mix(col, clamp(abs(p-q)*1.8,0.,1.), seam);
+  } else if (uMode==2) {     // displace: F pushes P; F itself is not shown
+    float L = uC*5., f = F(uv,L);
+    vec2 e = exp2(L+1.)/uRes;
+    vec2 g = vec2(F(uv+vec2(e.x,0.),L)-F(uv-vec2(e.x,0.),L), F(uv+vec2(0.,e.y),L)-F(uv-vec2(0.,e.y),L));
+    float gm = length(g);
+    vec2 gv = gm>1e-5 ? g/gm*min(gm*12.,1.) : vec2(0.);
+    float a = f*12.5664;
+    vec2 v = mix(vec2(cos(a),sin(a)), gv, uB);
+    col = P(uv+asp(v)*t*uA*.22, 0.);
+  } else if (uMode==3) {     // frequency: P's broad colour under Q's fine detail
+    float cut = t*(1.5+uB*6.5);
+    vec3 lowP = P(uv,cut), hi = Q(uv,0.)-Q(uv,cut);
+    hi = mix(hi, vec3(lum(hi)), uC);
+    col = lowP + hi*(.6+uA*2.4);
+  } else if (uMode==4) {     // cells: each Voronoi cell is P or Q, in F's order
+    float cells = mix(3.,36.,uA*uA);
+    vec2 p = vec2(uv.x*uAsp,uv.y)*cells, ip = floor(p), fp = fract(p);
+    float d1 = 9., d2 = 9.; vec2 id = vec2(0.), cp = vec2(0.);
+    for (int j=-1;j<=1;j++) for (int i=-1;i<=1;i++) {
+      vec2 g = vec2(i,j), h = hash22(ip+g+uSeed*17.);
+      vec2 oo = .5+.4*sin(uTime*.25+6.2831*h), r = g+oo-fp;
+      float d = dot(r,r);
+      if (d<d1) { d2=d1; d1=d; id=ip+g; cp=ip+g+oo; } else if (d<d2) d2=d;
+    }
+    vec2 h = hash22(id+3.1);
+    vec2 cuv = vec2(cp.x/cells/uAsp, cp.y/cells);
+    float dec = uKF==2 ? h.x : mix(F(cuv,3.), h.x, .12);
+    vec2 sl = asp(h-.5)*uB*.35;
+    col = dec < t*1.02-.01 ? Q(uv+sl,0.) : P(uv+sl,0.);
+    float edge = sqrt(d2)-sqrt(d1), bw = uC*.12;
+    col *= mix(1., smoothstep(bw*.5,bw,edge), step(.001,uC));
+  } else if (uMode==5) {     // bands: torn strips, alternately P and Q, slipped by F
+    float ang = uC*3.14159;
+    vec2 dir = vec2(cos(ang),sin(ang)), nr = vec2(-dir.y,dir.x);
+    vec2 c = vec2((uv.x-.5)*uAsp, uv.y-.5);
+    float count = mix(3.,90.,uA*uA), bi = floor(dot(c,nr)*count);
+    float h1 = hash12(vec2(bi,5.3+uSeed)), h2 = hash12(vec2(bi,9.1+uSeed));
+    vec2 cc = nr*(bi+.5)/count, cuv = vec2(cc.x/uAsp+.5, cc.y+.5);
+    float dec = uKF==2 ? h1 : mix(F(cuv,3.), h1, .12);
+    float s = (h2-.5)*uB*.5 + (F(uv,2.)-.5)*uB*.25;
+    vec2 off = asp(dir*s);
+    col = dec < t*1.02-.01 ? Q(uv+off,0.) : P(uv+off,0.);
+  } else if (uMode==6) {     // screen: a halftone of Q laid into P; F fattens the dots
+    float cell = mix(3.,40.,uA*uA);
+    int shape = int(uB*2.+.5);
+    vec2 px = uv*uRes; float s;
+    if (shape==2) { s = (bayer4(mod(floor(px/max(1.,floor(cell/4.))),4.))+.5)/16.; }
+    else {
+      float a = .7854; vec2 r = mat2(cos(a),sin(a),-sin(a),cos(a))*px/cell;
+      if (shape==0) { vec2 f = fract(r)-.5; s = dot(f,f)*2.; } else s = abs(fract(r.y)-.5)*2.;
+    }
+    float f = F(uv, log2(cell)*.8);
+    float th = clamp(t+(f-.5)*uC*1.5,0.,1.)*1.02-.01;
+    float aa = shape==2 ? 0. : fwidth(s)*.75;
+    float m = 1.-smoothstep(th-aa,th+aa,s);
+    col = mix(P(uv,0.), Q(uv,0.), m);
+  } else if (uMode==7) {     // channels: colour components dealt out to P, Q and F
+    float g = mix(1.,28.,uB);
+    float j = (hash12(floor(uv*uRes/g)+uSeed)-.5)*uB*.9;
+    float ph = t*3.+j; vec3 ov;
+    for (int c=0;c<3;c++) {
+      float a = float(c)*2.0944+.6;
+      vec2 u = uv + asp(vec2(cos(a),sin(a)))*uA*.035;
+      int k = int(mod(floor(ph)+float(c),3.));
+      vec3 sc = k==0 ? P(u,0.) : (k==1 ? Q(u,0.) : Fc(u,0.));
+      vec3 v = uC>.5 ? toYCC(sc) : sc;
+      ov[c] = v[c];
+    }
+    col = uC>.5 ? fromYCC(ov) : ov;
+  } else if (uMode==8) {     // time: P's recent past, delayed by F's brightness
+    float f = F(uv,0.);
+    if (uB>.01) { float st = floor(mix(24.,2.,uB)); f = min(floor(f*st)/(st-1.),1.); }
+    float d = min(f*t*(uHN-1.)*mix(.15,1.,uA), uHN-1.001);
+    float d0 = floor(d), fr = d-d0;
+    float l0 = mod(uHead-d0+uHN*4.,uHN), l1 = mod(uHead-d0-1.+uHN*4.,uHN);
+    col = mix(texture(uHist,vec3(uv,l0)).rgb, texture(uHist,vec3(uv,l1)).rgb, fr);
+    float qm = uC>.001 ? smoothstep(1.-uC,1.-uC+.03,f*t) : 0.;
+    col = mix(col, Q(uv,0.), qm);
+  } else {                   // disagreement: keep only where P and Q differ
+    float L = uA*5.;
+    float d = length(P(uv,L)-Q(uv,L))*.75;
+    float th = t*.88-.04;
+    float keep = smoothstep(th-.03,th+.03,d);
+    vec3 p0 = P(uv,0.), q0 = Q(uv,0.);
+    float lp = lum(p0), lq = lum(q0);
+    int rule = int(uB*2.+.5);
+    vec3 w = rule==0 ? (lp>=lq ? p0 : q0) : (rule==1 ? p0 : (lp<lq ? p0 : q0));
+    vec3 ag = vec3(lum(p0+q0)*.5)*uC*.6;
+    col = mix(ag, w, keep);
+  }
+  o = vec4(col,1.);
+}`;
+
+  const FS_FLOW = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform vec2 uRes;
+uniform sampler2D uP, uQ; uniform vec4 uXP, uXQ; uniform int uKP, uKQ;
+uniform float uRange, uReg, uAsp;
+${COMMON}
+float lP(vec2 uv){ return uKP==1 ? 0. : lum(sampT(uP,uXP,uv,0.)); }
+float lQ(vec2 uv){ return uKQ==1 ? 0. : lum(sampT(uQ,uXQ,uv,0.)); }
+float pv[9]; float pm;
+float cost(vec2 off, vec2 cell){
+  float q[9]; float qm = 0.;
+  for (int j=0;j<3;j++) for (int i=0;i<3;i++) { float v = lQ(vUv+off+vec2(i-1,j-1)*cell); q[j*3+i]=v; qm+=v; }
+  qm /= 9.;
+  float c = 0.;
+  for (int k=0;k<9;k++) { float d = (q[k]-qm)-pv[k]; c += d*d; }
+  c += (qm-pm)*(qm-pm)*2.;
+  vec2 on = vec2(off.x*uAsp,off.y)/uRange;
+  return c + uReg*dot(on,on)*.04;
+}
+void main(){
+  vec2 cell = 1.5/uRes;
+  pm = 0.;
+  for (int j=0;j<3;j++) for (int i=0;i<3;i++) { float v = lP(vUv+vec2(i-1,j-1)*cell); pv[j*3+i]=v; pm+=v; }
+  pm /= 9.;
+  for (int k=0;k<9;k++) pv[k] -= pm;
+  vec2 st = vec2(uRange/uAsp,uRange)*.25;
+  float best = 1e9; vec2 bo = vec2(0.);
+  for (int y=-4;y<=4;y++) for (int x=-4;x<=4;x++) { vec2 off = vec2(x,y)*st; float c = cost(off,cell); if (c<best) { best=c; bo=off; } }
+  vec2 b0 = bo, s2 = st*.4;
+  for (int y=-2;y<=2;y++) for (int x=-2;x<=2;x++) { if (x==0 && y==0) continue; vec2 off = b0+vec2(x,y)*s2; float c = cost(off,cell); if (c<best) { best=c; bo=off; } }
+  vec2 e = vec2(bo.x*uAsp,bo.y)/uRange;
+  o = vec4(clamp(e*.4+.5,0.,1.),0.,1.);
+}`;
+
+  const FS_SMOOTH = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uRaw, uOld; uniform vec2 uRes; uniform float uSm, uTmp;
+void main(){
+  float sig = .5+uSm*1.8; vec2 acc = vec2(0.); float w = 0.;
+  for (int j=-3;j<=3;j++) for (int i=-3;i<=3;i++) {
+    float k = exp(-float(i*i+j*j)/(2.*sig*sig));
+    acc += (texture(uRaw, vUv+vec2(i,j)/uRes).rg-.5)*k; w += k;
+  }
+  vec2 v = acc/w;
+  if (uTmp>0.) v = mix(v, texture(uOld,vUv).rg-.5, uTmp);
+  o = vec4(v+.5,0.,1.);
+}`;
+
+  // ---------- plumbing ----------
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('shader: ' + gl.getShaderInfoLog(s)); return s; }
+  function program(fs) {
+    const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+    gl.bindAttribLocation(p, 0, 'aPos'); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(p));
+    const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name.replace(/\[0\]$/, '')] = gl.getUniformLocation(p, a.name); }
+    return { p, u };
+  }
+  const PR = { mod: program(FS_MOD), stage: program(FS_STAGE), flow: program(FS_FLOW), smooth: program(FS_SMOOTH), rd: program(FS_RD), copy: program(FS_COPY), show: program(FS_SHOW) };
+  let cur = null;
+  const use = (pr) => { gl.useProgram(pr.p); cur = pr; };
+  const f1 = (n, v) => { const l = cur.u[n]; if (l) gl.uniform1f(l, v); };
+  const i1 = (n, v) => { const l = cur.u[n]; if (l) gl.uniform1i(l, v); };
+  const f2 = (n, a, b) => { const l = cur.u[n]; if (l) gl.uniform2f(l, a, b); };
+  const f4 = (n, v) => { const l = cur.u[n]; if (l) gl.uniform4f(l, v[0], v[1], v[2], v[3]); };
+  const bind = (unit, name, tex, target = gl.TEXTURE_2D) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, tex); i1(name, unit); };
+  const draw = (fb, w, h) => { gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+  function target(w, h, { half = false, mip = false, near = false } = {}) {
+    const mk = (useHalf) => {
+      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texStorage2D(gl.TEXTURE_2D, mip ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, useHalf ? gl.RGBA16F : gl.RGBA8, w, h);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, near ? gl.NEAREST : mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, near ? gl.NEAREST : gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
+      const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+      const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.clearColor(0, 0, 0, 1); if (ok) gl.clear(gl.COLOR_BUFFER_BIT);
+      return { t, fb, w, h, mip, ok };
+    };
+    let r = mk(half && HALF); if (!r.ok && half && HALF) { free(r); HALF = false; r = mk(false); }
+    return r;
+  }
+  function free(r) { if (!r) return; gl.deleteTexture(r.t); gl.deleteFramebuffer(r.fb); }
+  function mipmap(r) { if (r && r.mip) { gl.bindTexture(gl.TEXTURE_2D, r.t); gl.generateMipmap(gl.TEXTURE_2D); } }
+  const dummy = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, dummy);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+  const dummyArr = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, dummyArr);
+  gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+  const IDENT = [1, 1, 0, 0];
+
+  // ---------- sources ----------
+  const slots = [0, 1, 2].map(() => ({ el: null, kind: null, w: 1, h: 1, tex: null, ver: 0, fresh: false, ready: false }));
+  function setSource(i, el, kind, w, h) {
+    const s = slots[i];
+    if (!el) { if (s.tex) gl.deleteTexture(s.tex); Object.assign(s, { el: null, kind: null, tex: null, fresh: false, ready: false }); return; }
+    if (!s.tex) {
+      s.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, s.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
+    }
+    Object.assign(s, { el, kind, w, h, fresh: true });
+  }
+  function upload(s) {
+    gl.bindTexture(gl.TEXTURE_2D, s.tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, s.el); gl.generateMipmap(gl.TEXTURE_2D); s.ver++; s.ready = true; } catch (e) {}
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); s.fresh = false;
+  }
+
+  // ---------- per-module resources ----------
+  let W = 0, H = 0;
+  const R = new Map(); // id -> { cur, prev, ...extras }
+  function freeRes(r) {
+    for (const k of ['cur', 'prev', 'pin', 'fa', 'fb', 'fs0', 'fs1', 'st0', 'st1', 'tiny']) free(r[k]);
+    if (r.hist) { gl.deleteTexture(r.hist.t); gl.deleteFramebuffer(r.hist.fb); }
+    if (r.perm) gl.deleteTexture(r.perm);
+  }
+  function resize(w, h) { if (w === W && h === H) return; W = w; H = h; cv.width = w; cv.height = h; for (const r of R.values()) freeRes(r); R.clear(); }
+  function resOf(step) {
+    let r = R.get(step.id);
+    if (r && r.type !== step.type) { freeRes(r); R.delete(step.id); r = null; }
+    if (!r) { r = { type: step.type }; R.set(step.id, r); }
+    const half = step.def.state;
+    if (!r.cur) r.cur = target(W, H, { half, mip: true });
+    if (step.prev && !r.prev) r.prev = target(W, H, { half, mip: true });
+    return r;
+  }
+
+  function cover(sw, sh) { const ca = W / H, sa = sw / sh; let sx = 1, sy = 1; if (sa > ca) sx = ca / sa; else sy = sa / ca; return [sx, sy, (1 - sx) / 2, (1 - sy) / 2]; }
+
+  // block-matching flow between two textures (from Kishimi), smoothed
+  function flowPass(r, a, b, range, reg, fl) {
+    const fw = W >= H ? fl : Math.max(8, Math.round(fl * W / H)), fh = W >= H ? Math.max(8, Math.round(fl * H / W)) : fl;
+    if (!r.fa || r.fa.w !== fw || r.fa.h !== fh) { for (const k of ['fa', 'fb', 'fs0', 'fs1']) free(r[k]); r.fa = target(fw, fh, { half: true }); r.fb = target(fw, fh, { half: true }); r.fs0 = target(fw, fh, { half: true }); r.fs1 = target(fw, fh, { half: true }); r.fi = 0;
+      for (const k of ['fs0', 'fs1']) { gl.bindFramebuffer(gl.FRAMEBUFFER, r[k].fb); gl.clearColor(.5, .5, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); } }
+    use(PR.flow);
+    f2('uRes', fw, fh); f1('uRange', range); f1('uReg', reg); f1('uAsp', W / H);
+    bind(0, 'uP', a); bind(1, 'uQ', b); f4('uXP', IDENT); f4('uXQ', IDENT); i1('uKP', 0); i1('uKQ', 0);
+    draw(r.fa.fb, fw, fh);
+    use(PR.smooth); f2('uRes', fw, fh); f1('uSm', .6);
+    bind(0, 'uRaw', r.fa.t); bind(1, 'uOld', dummy); f1('uTmp', 0); draw(r.fb.fb, fw, fh);
+    const old = r.fi ? r.fs1 : r.fs0, nw = r.fi ? r.fs0 : r.fs1;
+    bind(0, 'uRaw', r.fb.t); bind(1, 'uOld', old.t); f1('uTmp', .5); draw(nw.fb, fw, fh);
+    r.fi = 1 - r.fi;
+    return nw.t;
+  }
+
+  const HN = 48;
+  function histPass(r, inTex, time) {
+    const L = 360, hw = W >= H ? L : Math.max(16, Math.round(L * W / H)), hh = W >= H ? Math.max(16, Math.round(L * H / W)) : L;
+    let h = r.hist, fresh = false;
+    if (!h || h.w !== hw || h.h !== hh) {
+      if (h) { gl.deleteTexture(h.t); gl.deleteFramebuffer(h.fb); }
+      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, hw, hh, HN);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      h = r.hist = { t, fb: gl.createFramebuffer(), w: hw, h: hh, head: 0, last: -1 }; fresh = true;
+    }
+    if (!fresh && time - h.last < 1 / 24 && time >= h.last) return h;
+    h.last = time;
+    use(PR.copy); f2('uRes', hw, hh); bind(0, 'uP', inTex); f4('uXP', IDENT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, h.fb);
+    for (const l of fresh ? [...Array(HN).keys()] : [h.head = (h.head + 1) % HN]) { gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, h.t, 0, l); gl.viewport(0, 0, hw, hh); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+    return h;
+  }
+
+  // read a small rendering of a texture back to the CPU
+  function readSmall(r, tex, n, m) {
+    if (!r.tiny || r.tiny.w !== n || r.tiny.h !== m) { free(r.tiny); r.tiny = target(n, m); }
+    use(PR.copy); f2('uRes', n, m); bind(0, 'uP', tex); f4('uXP', IDENT); draw(r.tiny.fb, n, m);
+    const px = new Uint8Array(n * m * 4); gl.readPixels(0, 0, n, m, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return px;
+  }
+
+  const frac = (x) => x - Math.floor(x);
+  function sortPerm(r, step, inTex) {
+    const P = step.P, n = Math.floor(4 + P[0] * 28), px = readSmall(r, inTex, n, n);
+    const order = Math.round(P[1] * 3), amount = P[2], key = Math.round(P[3] * 2), shuffle = P[4];
+    // traversal of output cells, top-left first
+    const pos = [];
+    if (order === 2) { // spiral from the centre outward
+      const c = (n - 1) / 2, all = [];
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) all.push([x, y, Math.hypot(x - c, y - c), Math.atan2(y - c, x - c)]);
+      all.sort((a, b) => a[2] - b[2] || a[3] - b[3]); for (const a of all) pos.push([a[0], a[1]]);
+    } else for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
+      if (order === 0) pos.push([b, n - 1 - a]);
+      else if (order === 1) pos.push([a, n - 1 - b]);
+      else pos.push([a % 2 ? n - 1 - b : b, n - 1 - a]);
+    }
+    const keyOf = (x, y) => {
+      const o = (y * n + x) * 4, rr = px[o] / 255, g = px[o + 1] / 255, b = px[o + 2] / 255;
+      if (key === 0) return .2126 * rr + .7152 * g + .0722 * b;
+      if (key === 2) return (rr - b + 1) / 2;
+      const mx = Math.max(rr, g, b), mn = Math.min(rr, g, b); if (mx - mn < 1e-4) return 0;
+      let hh = mx === rr ? (g - b) / (mx - mn) : mx === g ? 2 + (b - rr) / (mx - mn) : 4 + (rr - g) / (mx - mn); return ((hh / 6) + 1) % 1;
+    };
+    const ks = pos.map(([x, y]) => keyOf(x, y));
+    const rank = ks.map((v, i) => i).sort((a, b) => ks[a] - ks[b]);
+    const rk = new Float32Array(pos.length); rank.forEach((i, k) => { rk[i] = k / pos.length; });
+    const sk = pos.map((_, i) => (1 - amount) * (i / pos.length) + amount * rk[i] + shuffle * frac(Math.sin(i * 12.9898 + step.seed * 78.233) * 43758.5453) * .5);
+    const sorted = pos.map((_, i) => i).sort((a, b) => sk[a] - sk[b]);
+    const data = new Uint8Array(32 * 32 * 4);
+    sorted.forEach((srcIdx, k) => { const [ox, oy] = pos[k], [sx, sy] = pos[srcIdx]; const o = (oy * 32 + ox) * 4; data[o] = sx; data[o + 1] = sy; data[o + 3] = 255; });
+    if (!r.perm) { r.perm = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, r.perm); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 32, 32);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); }
+    gl.bindTexture(gl.TEXTURE_2D, r.perm); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 32, 32, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    return r.perm;
+  }
+
+  function rdPass(r, step, inTex, hasIn, time) {
+    const P = step.P, div = 1 + P[3] * 3, sw = Math.max(32, Math.round(W / div)), shh = Math.max(32, Math.round(H / div));
+    let init = !!step.flags.reset;
+    if (!r.st0 || r.st0.w !== sw || r.st0.h !== shh) { free(r.st0); free(r.st1); r.st0 = target(sw, shh, { half: true }); r.st1 = target(sw, shh, { half: true }); r.si = 0; init = true; }
+    use(PR.rd); f2('uSz', sw, shh); bind(1, 'uIn', inTex); i1('uHasIn', hasIn ? 1 : 0); f1('uTime', time);
+    f1('uF', .01 + P[0] * .08); f1('uK', .045 + P[1] * .025); f1('uInf', P[4]);
+    if (init) { i1('uInit', 1); bind(0, 'uS', dummy); draw(r.st0.fb, sw, shh); r.si = 0; }
+    i1('uInit', 0);
+    const n = 1 + Math.round(P[2] * 15);
+    for (let k = 0; k < n; k++) { const a = r.si ? r.st1 : r.st0, b = r.si ? r.st0 : r.st1; bind(0, 'uS', a.t); draw(b.fb, sw, shh); r.si = 1 - r.si; }
+    return (r.si ? r.st1 : r.st0).t;
+  }
+
+  const STAGE_MODES = [0, 1, 2, 3, 4, 5, 6, 7, 9];
+  let thumbT = null;
+
+  // plan = { time, steps: [{ id, type, def, mode, P(12), ins: [{ id, back } | null] x4, prev, flags, seed, which }], show, follows: [{ id, src }], thumbs: [ids], tw }
+  function render(plan) {
+    for (const s of slots) if (s.el && s.fresh) upload(s);
+    const out = { follows: {}, thumbs: {} };
+    if (!W) return out;
+    const live = new Set(plan.all);
+    for (const [id, r] of R) if (!live.has(id)) { freeRes(r); R.delete(id); }
+    for (const st of plan.steps) { const r = resOf(st); if (r.prev) { const t = r.cur; r.cur = r.prev; r.prev = t; } }
+    const texOf = (inp) => { if (!inp) return null; const r = R.get(inp.id); if (!r) return null; return inp.back ? (r.prev ? r.prev.t : null) : r.cur.t; };
+    for (const st of plan.steps) {
+      const r = R.get(st.id), P = st.P, ins = st.ins.map(texOf);
+      const conn = ins.map((t) => (t ? 1 : 0));
+      if (st.def.stage) {
+        const mode = STAGE_MODES[Math.round(P[0] * 8)];
+        let flowT = dummy, range = .1;
+        if (mode === 0 && ins[0] && ins[1]) { range = .03 + P[2] * .32; flowT = flowPass(r, ins[0], ins[1], range, P[3] * 1.6, 96); }
+        use(PR.stage);
+        f2('uRes', W, H); f1('uAsp', W / H); f1('uTime', plan.time); i1('uMode', mode);
+        f1('uT', P[1]); f1('uA', P[2]); f1('uB', P[3]); f1('uC', P[4]); f1('uSeed', st.seed);
+        bind(0, 'uP', ins[0] || dummy); bind(1, 'uQ', ins[1] || dummy); bind(2, 'uF', ins[2] || dummy);
+        f4('uXP', IDENT); f4('uXQ', IDENT); f4('uXF', IDENT); i1('uKP', ins[0] ? 0 : 1); i1('uKQ', ins[1] ? 0 : 1); i1('uKF', ins[2] ? 0 : 2);
+        bind(3, 'uFlow', flowT); f1('uRange', range);
+        bind(4, 'uHist', dummyArr, gl.TEXTURE_2D_ARRAY); f1('uHead', 0); f1('uHN', 1);
+        draw(r.cur.fb, W, H); mipmap(r.cur);
+        continue;
+      }
+      let flowT = dummy, permT = dummy, stT = dummy, hist = null, range = .1;
+      const p12 = new Float32Array(12); p12.set(P.subarray(0, 11));
+      if (st.type === 'src') {
+        const s = slots[st.which];
+        p12[11] = st.flags.hold && r.prev ? 1 : 0;
+        if (s && s.ready && s.el) { ins[0] = s.tex; conn[0] = 1; } else conn[0] = 0;
+      }
+      if (st.def.flow) {
+        if (ins[0]) {
+          if (!r.pin) r.pin = target(Math.max(8, W >> 1), Math.max(8, H >> 1), { mip: true });
+          range = .08; flowT = flowPass(r, r.pin.t, ins[0], range, .4, Math.round(32 + (1 - P[3]) * 96));
+          use(PR.copy); f2('uRes', r.pin.w, r.pin.h); bind(0, 'uP', ins[0]); f4('uXP', IDENT); draw(r.pin.fb, r.pin.w, r.pin.h); mipmap(r.pin);
+        }
+        p12[11] = st.flags.refresh || !st.started ? 1 : 0;
+      }
+      if (st.def.hist && ins[0]) hist = histPass(r, ins[0], plan.time);
+      if (st.def.sort && ins[0]) permT = sortPerm(r, st, ins[0]);
+      if (st.def.rd) stT = rdPass(r, st, ins[0] || dummy, !!ins[0], plan.time);
+      use(PR.mod);
+      f2('uRes', W, H); f1('uAsp', W / H); f1('uTime', plan.time); f1('uSeed', st.seed); i1('uMode', st.def.mode);
+      for (let k = 0; k < 4; k++) bind(k, 'uI' + k, ins[k] || dummy);
+      gl.uniform4i(cur.u.uC, conn[0] | 0, conn[1] | 0, conn[2] | 0, conn[3] | 0);
+      bind(4, 'uSelf', r.prev ? r.prev.t : dummy); bind(5, 'uFlow', flowT); bind(6, 'uPerm', permT); bind(7, 'uST', stT);
+      bind(8, 'uHist', hist ? hist.t : dummyArr, gl.TEXTURE_2D_ARRAY); f1('uHead', hist ? hist.head : 0); f1('uHN', HN);
+      f1('uRange', range);
+      if (st.type === 'src') { const s = slots[st.which]; const xf = s && s.ready ? cover(s.w, s.h) : IDENT; f4('uXF', xf); f1('uLB', s && s.ready ? Math.max(0, Math.log2(s.h * xf[1] / H)) : 0); }
+      gl.uniform1fv(cur.u.uP, p12);
+      draw(r.cur.fb, W, H); mipmap(r.cur);
+    }
+    // followers read the picture they watch
+    for (const fo of plan.follows) { const r = R.get(fo.src); if (!r) continue; out.follows[fo.id] = readSmall(R.get(fo.src), r.cur.t, 4, 4); }
+    // the screen
+    const shown = plan.show != null && R.get(plan.show);
+    use(PR.show); i1('uFlip', 0);
+    if (shown) { bind(0, 'uTex', shown.cur.t); draw(null, W, H); }
+    else { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+    // little scopes on the panels
+    if (plan.thumbs && plan.thumbs.length) {
+      const tw = plan.tw || 120, th = Math.max(8, Math.round(tw * H / W));
+      if (!thumbT || thumbT.w !== tw || thumbT.h !== th) { free(thumbT); thumbT = target(tw, th); }
+      for (const id of plan.thumbs) {
+        const r = R.get(id); if (!r) continue;
+        use(PR.show); i1('uFlip', 1); bind(0, 'uTex', r.cur.t); draw(thumbT.fb, tw, th);
+        const px = new Uint8Array(tw * th * 4); gl.readPixels(0, 0, tw, th, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        out.thumbs[id] = { px, w: tw, h: th };
+      }
+    }
+    return out;
+  }
+  return { gl, slots, setSource, resize, render, get size() { return [W, H]; }, get half() { return HALF; } };
+}
+
+// Kairo modules: what each module is, how patches are wired, and the
+// control-rate side (LFOs, clocks, chaos, ...) that runs on the CPU.
+//
+// Image modules are audio processes rebuilt on pictures (delay, comb filter,
+// granular, bitcrush, wavefolder, ring modulation, FM, vocoder, sidechain,
+// databending, datamosh) or mathematical processes (reaction-diffusion,
+// coordinate maps, sorting). There is deliberately no blur, brightness or
+// hue box: a tone control without a process behind it is a tracing of an
+// existing editor, and the point here is texture that comes from the process.
+//
+// Every parameter has a control jack. A patch may loop: a cable that goes
+// back up the chain reads the previous frame, as in a modular feedback patch.
+// Pure logic; tools/test.js runs it in Node as well.
+
+function KairoModules() {
+  const D = {};
+  const img = (id, n) => ({ id, t: 'img', n });
+  const cv = (id, n) => ({ id, t: 'cv', n });
+  const P = (id, n, d, o = {}) => Object.assign({ id, n, d }, o);
+  const C = (id, n, choice, d = 0) => ({ id, n, choice, d: choice.length > 1 ? d / (choice.length - 1) : 0 });
+  function def(type, o) { D[type] = Object.assign({ type, ins: [], outs: [], params: [] }, o); }
+
+  // ---------- sources ----------
+  def('src', { k: '素材', r: 'sozai', cat: 'src', mode: 0, latch: ['hold', '止める'], desc: 'A・B・C の写真や動画。「止め」に信号が来ている間、その一こまで止まる。', ins: [cv('hold', '止め')], outs: [img('out', '出')],
+    params: [C('which', '素材', ['A', 'B', 'C']), P('zoom', '寄り', .5), P('x', '横', .5), P('y', '縦', .5)] });
+  def('osc', { k: '発振', r: 'hasshin', cat: 'src', mode: 1, desc: '縞の波。FM に画像をつなぐと、その明暗で波の位相がずれ、版画のような線になる。', ins: [img('fm', 'FM')], outs: [img('out', '出')],
+    params: [P('freq', '周波', .45), P('angle', '向き', .1), P('shape', '波形', 0, { lo: '正弦', hi: '矩形' }), P('phase', '位相', 0), P('index', 'FM 量', .45), P('spread', '色ずれ', .2), P('drift', '流れ', .55)] });
+  def('noise', { k: '雑音', r: 'zatsuon', cat: 'src', mode: 2, desc: 'ゆっくり動く雑音の場。単独より、鍵や地図や FM の素として使う。', outs: [img('out', '出')],
+    params: [P('scale', '粒度', .4), P('speed', '速さ', .3), P('detail', '細かさ', .5), C('kind', '種類', ['滑らか', '細胞', '稜線']), P('color', '色', .3)] });
+
+  // ---------- processes ----------
+  def('echo', { k: '遅延', r: 'chien', cat: 'fx', mode: 3, state: true, desc: 'テープエコー。前のこまを寄せ・回し・色を回して重ね続ける。帰還を上げると自分の中で育つ。', ins: [img('in', '入')], outs: [img('out', '出')],
+    params: [P('fb', '帰還', .78), P('zoom', '寄り', .53), P('turn', '回り', .52), P('dx', '横ずれ', .5), P('dy', '縦ずれ', .5), P('hue', '色の回り', .56), C('way', '重ね', ['足す', '明るい方', '差'])] });
+  def('comb', { k: '櫛', r: 'kushi', cat: 'fx', mode: 4, desc: '櫛形フィルタ。ずらした写しを何枚も足す。符号を交互にすると、平らな所が消えて縁だけが鳴る。', ins: [img('in', '入')], outs: [img('out', '出')],
+    params: [P('taps', '枚数', .45), P('gap', '間隔', .25), P('angle', '向き', 0), P('decay', '減衰', .7), C('sign', '符号', ['同じ', '交互'], 1), P('pitch', '写しの伸縮', .5)] });
+  def('grain', { k: '粒', r: 'tsubu', cat: 'fx', mode: 5, desc: 'グラニュラー。読み位置のまわりから小さな粒を拾って画面に撒く。読み位置を揺らすと雲が流れる。', ins: [img('in', '入')], outs: [img('out', '出')],
+    params: [P('size', '粒の大きさ', .4), P('spray', '散り', .35), P('sx', '読み位置 横', .5), P('sy', '読み位置 縦', .5), P('pitch', '粒の中の伸縮', .5), P('density', '密度', .85), P('rate', '粒の寿命', .25), P('window', '窓', .65, { lo: '角', hi: '丸い' })] });
+  def('crush', { k: '砕', r: 'kudaki', cat: 'fx', mode: 6, desc: 'ビットクラッシャー。色の段数と、標本化の細かさを落とす。標本点を揺らすと折り返しのような崩れが出る。', ins: [img('in', '入')], outs: [img('out', '出')],
+    params: [P('bits', '段数', .3), P('rate', '標本の粗さ', .3), P('jitter', '標本の揺れ', .2), P('dither', 'ディザ', .35), P('angle', '格子の傾き', 0)] });
+  def('fold', { k: '折', r: 'ori', cat: 'fx', mode: 7, desc: 'ウェーブフォルダー。明るさを上げすぎた所を折り返す。位置を折ると、画面そのものが鏡で畳まれる。', ins: [img('in', '入')], outs: [img('out', '出')],
+    params: [P('gain', '利得', .4), P('bias', '片寄り', .5), C('where', '折る所', ['色', '位置', '両方']), P('folds', '位置の折り数', .3), P('spread', '色ごとのずれ', .3)] });
+  def('drive', { k: '歪', r: 'hizumi', cat: 'fx', mode: 8, desc: 'ウェーブシェイパー。明暗を曲線で潰す。正弦にすると強く押した所が何度も裏返る。', ins: [img('in', '入')], outs: [img('out', '出')],
+    params: [P('drive', '押し込み', .45), C('curve', '曲線', ['なめらか', '角', '正弦']), P('asym', '非対称', .5), P('bias', '片寄り', .5), P('dry', '元の音', 0)] });
+  def('ring', { k: '環', r: 'wa', cat: 'fx', mode: 9, desc: 'リング変調。二枚を中心からの振れとして掛け合わせる。搬送をつながなければ内蔵の縞を使う。', ins: [img('in', '入'), img('car', '搬送')], outs: [img('out', '出')],
+    params: [P('freq', '縞の周波', .35), P('angle', '縞の向き', .2), C('way', '掛け方', ['リング', 'AM', '位相']), P('depth', '深さ', 1)] });
+  def('filter', { k: '濾', r: 'koshi', cat: 'fx', mode: 10, desc: '共振フィルタ。大きさで濾し分け、共振を上げると縁のまわりに輪が鳴る。', ins: [img('in', '入')], outs: [img('out', '出')],
+    params: [P('cut', '切る大きさ', .4), P('res', '共振', .45), P('type', '型', .5, { lo: '低域', hi: '高域' }), P('gain', '利得', .3)] });
+  def('voc', { k: '声色', r: 'kowairo', cat: 'mix', mode: 11, desc: 'ボコーダー。「形」の細部を、「色」の大まかな色の上で喋らせる。', ins: [img('mod', '形'), img('car', '色')], outs: [img('out', '出')],
+    params: [P('band', '帯域', .5), P('detail', '細部の強さ', .55), P('layers', '二つ目の帯', .5)] });
+  def('gate', { k: '門', r: 'mon', cat: 'mix', mode: 12, desc: 'サイドチェイン。「鍵」の明るさで「入」を通したり、「代わり」に入れ替えたりする。', ins: [img('in', '入'), img('key', '鍵'), img('alt', '代わり')], outs: [img('out', '出')],
+    params: [P('th', '閾', .5), P('soft', '柔らかさ', .2), C('way', '効き方', ['門', '押し下げ']), C('inv', '向き', ['そのまま', '逆'])] });
+  def('bits', { k: '化け', r: 'bake', cat: 'mix', mode: 13, desc: 'データベンド。色を 8 ビットの数として扱い、XOR や桁の回転で二枚を混ぜる。b がなければ座標の XOR 模様。', ins: [img('a', 'a'), img('b', 'b')], outs: [img('out', '出')],
+    params: [C('op', '演算', ['XOR', 'AND', 'OR', '足し回し', '引き回し', '桁回し']), P('keep', '残す桁', .75), P('shift', 'b の桁ずらし', 0), P('scale', '模様の粗さ', .4), C('chan', '色の扱い', ['そのまま', '入れ替え', '明暗'])] });
+  def('mosh', { k: '崩', r: 'kuzushi', cat: 'fx', mode: 14, state: true, flow: true, button: ['rf', '刷新'], desc: 'データモッシュ。こまを更新せず、入ってくる映像の動きだけで前の絵を引きずる。「刷新」で今の絵に戻る。', ins: [img('in', '入'), cv('rf', '刷新')], outs: [img('out', '出')],
+    params: [P('leak', '漏れ', .06), P('push', '引きずり', .5), P('auto', '自動刷新', 0, { lo: '切', hi: '短い' }), P('block', '塊の大きさ', .5)] });
+  def('rd', { k: '増殖', r: 'zoshoku', cat: 'fx', mode: 15, rd: true, button: ['rs', '撒き直す'], desc: '反応拡散（グレイ・スコット）。入力の明るい所から模様が育ち、餌と死の比で斑・迷路・泡に変わる。', ins: [img('in', '入'), cv('rs', '撒き直し')], outs: [img('out', '出')],
+    params: [P('feed', '餌', .4), P('kill', '死', .55), P('speed', '速さ', .5), P('grain', '模様の大きさ', .45), P('seed', '入力の効き', .5), P('tint', '入力の色', .5)] });
+  def('bleed', { k: '滲', r: 'nijimi', cat: 'fx', mode: 16, state: true, desc: '流れの中の墨。入力を少しずつ落とし、見えない渦に運ばせて滲ませる。', ins: [img('in', '入')], outs: [img('out', '出')],
+    params: [P('ink', '墨の量', .25), P('flow', '流れ', .45), P('curl', '渦の大きさ', .4), P('fade', '褪せ', .08), P('spread', '広がり', .3), C('way', '落とし方', ['重ねる', '置く'])] });
+  def('coords', { k: '座標', r: 'zahyo', cat: 'fx', mode: 17, desc: '座標の写像。巻く・開く・対数螺旋・渦・鏡で、画面の位置そのものを入れ替える。', ins: [img('in', '入')], outs: [img('out', '出')],
+    params: [C('way', '写像', ['巻く', '開く', '螺旋', '渦', '鏡']), P('amount', '量', .5), P('cx', '中心 横', .5), P('cy', '中心 縦', .5), P('repeat', '繰り返し', .2), P('spin', '回転の速さ', .55)] });
+  def('time', { k: '時', r: 'toki', cat: 'fx', mode: 18, hist: true, desc: 'スリットスキャン。直前の約 2 秒を覚え、場所ごとに違う過去を見せる。地図をつなぐとその明暗が遅れになる。', ins: [img('in', '入'), img('map', '地図')], outs: [img('out', '出')],
+    params: [P('depth', '深さ', .7), C('shape', '遅れの形', ['縦', '横', '円', '地図', '雑音']), P('steps', '段', 0)] });
+  def('smear', { k: '走', r: 'hashiri', cat: 'fx', mode: 19, desc: 'サンプル＆ホールド。行ごとにある点の色をつかんで、そのまま引き延ばす。閾を上げると明るい所だけが走る。', ins: [img('in', '入')], outs: [img('out', '出')],
+    params: [P('amount', '量', .55), P('span', '長さ', .4), P('angle', '向き', 0), P('rate', 'つかみ直す速さ', .3), P('thick', '行の太さ', .38), P('th', '閾', 0)] });
+  def('sort', { k: '並', r: 'narabi', cat: 'fx', mode: 22, sort: true, desc: '並べ替え。画面を升に切り、明るさや色相の順に並べ直す。量を下げると元の並びと混ざる。', ins: [img('in', '入')], outs: [img('out', '出')],
+    params: [P('cells', '升の数', .45), C('order', '並べ方', ['行', '列', '渦', '蛇行']), P('amount', '量', 1), C('key', '基準', ['明るさ', '色相', '赤み']), P('shuffle', '崩し', 0)] });
+
+  // ---------- mixing ----------
+  def('mixer', { k: '混', r: 'kon', cat: 'mix', mode: 20, desc: '四つの入力を足す・重ねる・明るい方・差・掛けるで混ぜる。帰還ループの合流点に使う。', ins: [img('i0', '1'), img('i1', '2'), img('i2', '3'), img('i3', '4')], outs: [img('out', '出')],
+    params: [P('l0', '1 の量', .67), P('l1', '2 の量', .67), P('l2', '3 の量', .67), P('l3', '4 の量', .67), C('way', '混ぜ方', ['足す', '重ねる', '明るい方', '差', '掛ける'])] });
+  def('morph', { k: '移ろい', r: 'utsuroi', cat: 'mix', mode: 21, stage: true, desc: 'Kishimi の混ぜ方。P から Q へ、F の順番や力で移る。', ins: [img('P', 'P'), img('Q', 'Q'), img('F', 'F')], outs: [img('out', '出')],
+    params: [C('mode', '混ぜ方', ['流れ', '閾', '変位', '周波', '細胞', '帯', '網', '色層', '不一致']), P('t', '度合い', .5), P('a', '一', .45), P('b', '二', .5), P('c', '三', .15)] });
+  def('out', { k: '出力', r: 'shutsuryoku', cat: 'out', mode: 23, single: true, desc: '画面に出すもの。', ins: [img('in', '入')], outs: [] });
+
+  // ---------- control (runs on the CPU, 0..1) ----------
+  const rnd = Math.random;
+  def('lfo', { k: '振', r: 'furi', cat: 'ctl', desc: 'LFO。ゆっくりから速くまで、五つの波形で揺れる。', outs: [cv('out', '出')],
+    params: [P('rate', '速さ', .35), C('shape', '波形', ['正弦', '三角', '鋸', '矩形', '滑る乱']), P('phase', '位相', 0)],
+    run(s, p, i, dt) {
+      const hz = .02 * Math.pow(600, p.rate); s.ph = (s.ph || 0) + dt * hz;
+      const x = s.ph + p.phase, f = x - Math.floor(x), k = Math.round(p.shape * 4);
+      if (k === 4) { const a = Math.floor(x); if (s.k !== a) { s.k = a; s.a = s.b ?? rnd(); s.b = rnd(); } const u = f * f * (3 - 2 * f); return { out: s.a + (s.b - s.a) * u }; }
+      return { out: k === 0 ? .5 + .5 * Math.sin(f * 6.2832) : k === 1 ? 1 - Math.abs(2 * f - 1) : k === 2 ? f : f < .5 ? 1 : 0 };
+    } });
+  def('clock', { k: '刻', r: 'kizami', cat: 'ctl', desc: 'クロック。拍ごとに門（オン・オフ）を出す。', outs: [cv('gate', '門')],
+    params: [P('bpm', 'テンポ', .35, { fmt: (v) => Math.round(20 + v * 280) + ' BPM' }), C('div', '刻み', ['1', '1/2', '1/4', '1/8', '1/16'], 1), P('width', '門の幅', .3)],
+    run(s, p, i, dt) { const bpm = 20 + p.bpm * 280, n = [1, 2, 4, 8, 16][Math.round(p.div * 4)] / 2; s.ph = (s.ph || 0) + dt * bpm / 60 * n; const f = s.ph - Math.floor(s.ph); return { gate: f < Math.max(.02, p.width) ? 1 : 0 }; } });
+  def('sh', { k: '乱', r: 'ran', cat: 'ctl', desc: 'サンプル＆ホールド。きっかけごとに新しい値をつかむ。滑らせると酔歩になる。', ins: [cv('trig', 'きっかけ'), cv('src', '元')], outs: [cv('out', '出')],
+    params: [P('rate', '内部の速さ', .3), P('slew', '滑り', .15), P('steps', '段', 0)],
+    run(s, p, i, dt) {
+      let fire = false;
+      if (i.trig != null) { fire = i.trig > .5 && !(s.lt > .5); s.lt = i.trig; }
+      else { s.ph = (s.ph || 0) + dt * .1 * Math.pow(200, p.rate); if (s.ph >= 1) { s.ph -= Math.floor(s.ph); fire = true; } }
+      if (fire || s.tg == null) { let v = i.src != null ? i.src : rnd(); const n = Math.round(p.steps * 15); if (n > 0) v = Math.round(v * n) / n; s.tg = v; }
+      s.v = s.v == null ? s.tg : s.v + (s.tg - s.v) * (p.slew < .01 ? 1 : 1 - Math.exp(-dt / (p.slew * p.slew * 3)));
+      return { out: s.v };
+    } });
+  def('seq', { k: '列', r: 'retsu', cat: 'ctl', desc: '8 段のシーケンサー。クロックか内部の速さで一段ずつ進む。', ins: [cv('clk', 'クロック')], outs: [cv('out', '出'), cv('gate', '門')],
+    params: [P('rate', '内部の速さ', .4), P('len', '段数', 1, { fmt: (v) => String(1 + Math.round(v * 7)) }), ...[.1, .8, .35, .6, .95, .2, .5, .7].map((d, k) => P('s' + k, String(k + 1), d))],
+    run(s, p, i, dt) {
+      const len = 1 + Math.round(p.len * 7); let adv = false, gate = 0;
+      if (i.clk != null) { adv = i.clk > .5 && !(s.lc > .5); s.lc = i.clk; gate = i.clk; }
+      else { s.ph = (s.ph || 0) + dt * .25 * Math.pow(64, p.rate); if (s.ph >= 1) { s.ph -= Math.floor(s.ph); adv = true; } gate = s.ph < .5 ? 1 : 0; }
+      if (adv) s.st = ((s.st ?? -1) + 1) % len;
+      s.st = (s.st ?? 0) % len;
+      return { out: p['s' + s.st], gate, step: s.st };
+    } });
+  def('env', { k: '包', r: 'tsutsumi', cat: 'ctl', desc: 'エンベロープ。きっかけで立ち上がり、減衰して消える。繰り返すと自走する。', ins: [cv('trig', 'きっかけ')], outs: [cv('out', '出')],
+    params: [P('atk', '立ち上がり', .1), P('dec', '減衰', .4), C('loop', '動き', ['一度', '繰り返す'], 1), P('curve', '曲がり', .5)],
+    run(s, p, i, dt) {
+      const A = .005 + Math.pow(p.atk, 2) * 3, Dd = .01 + Math.pow(p.dec, 2) * 6;
+      if (i.trig != null) { if (i.trig > .5 && !(s.lt > .5)) s.t = 0; s.lt = i.trig; }
+      s.t = (s.t ?? 0) + dt;
+      if (Math.round(p.loop) && s.t > A + Dd) s.t = 0;
+      const x = s.t < A ? s.t / A : Math.max(0, 1 - (s.t - A) / Dd), e = .3 + p.curve * 2.7;
+      return { out: Math.pow(x, e) };
+    } });
+  def('chaos', { k: '渾沌', r: 'konton', cat: 'ctl', desc: 'カオス。ロジスティック写像かローレンツ系。予測できるようで繰り返さない三つの値。', outs: [cv('x', 'x'), cv('y', 'y'), cv('z', 'z')],
+    params: [C('kind', '式', ['写像', 'ローレンツ'], 1), P('r', '荒れ', .7), P('rate', '速さ', .4), P('smooth', '滑らか', .3)],
+    run(s, p, i, dt) {
+      const sm = (k, v) => { s[k] = s[k] == null ? v : s[k] + (v - s[k]) * (p.smooth < .01 ? 1 : 1 - Math.exp(-dt / (p.smooth * .6))); return s[k]; };
+      if (Math.round(p.kind) === 0) {
+        const r = 3.5 + p.r * .5; s.ph = (s.ph || 0) + dt * Math.pow(60, p.rate);
+        if (s.x == null || s.x <= 0 || s.x >= 1) s.x = .2 + rnd() * .6;
+        while (s.ph >= 1) { s.ph -= 1; s.px = s.x; s.x = r * s.x * (1 - s.x); }
+        return { x: sm('ox', s.x), y: sm('oy', s.px ?? s.x), z: sm('oz', Math.abs(s.x - (s.px ?? s.x))) };
+      }
+      if (s.lx == null) { s.lx = 1 + rnd(); s.ly = 1; s.lz = 20; }
+      const rho = 18 + p.r * 30, h = Math.min(.01, dt * Math.pow(10, p.rate * 2 - 1) * .3), n = Math.max(1, Math.round(dt * Math.pow(10, p.rate * 2 - 1) * .3 / h));
+      for (let k = 0; k < n; k++) { const dx = 10 * (s.ly - s.lx), dy = s.lx * (rho - s.lz) - s.ly, dz = s.lx * s.ly - 8 / 3 * s.lz; s.lx += dx * h; s.ly += dy * h; s.lz += dz * h; }
+      return { x: sm('ox', clamp(.5 + s.lx / 50, 0, 1)), y: sm('oy', clamp(.5 + s.ly / 60, 0, 1)), z: sm('oz', clamp(s.lz / (rho * 1.6), 0, 1)) };
+    } });
+  def('follow', { k: '追', r: 'oi', cat: 'ctl', desc: 'エンベロープフォロワー。映像の明るさや動きの量を、制御の信号に変える。', ins: [img('img', '映像')], outs: [cv('out', '出')],
+    params: [P('gain', '利得', .5), P('smooth', '滑らか', .35), C('what', '測るもの', ['明るさ', '動き']), C('zone', '場所', ['全体', '中央', '上', '下', '左', '右'])],
+    run(s, p, i, dt) {
+      const raw = s.read ? (Math.round(p.what) ? s.read.motion * 6 : s.read.lum) : 0;
+      const v = clamp(raw * (p.gain * 2), 0, 1);
+      s.v = s.v == null ? v : s.v + (v - s.v) * (p.smooth < .01 ? 1 : 1 - Math.exp(-dt / (p.smooth * .8)));
+      return { out: s.v };
+    } });
+  def('pad', { k: '押', r: 'osu', cat: 'ctl', pad: true, desc: '手の信号。四角の中を押して動かすと x と y、押している間は門が開く。', outs: [cv('x', 'x'), cv('y', 'y'), cv('gate', '門')],
+    params: [P('x', 'x', .5), P('y', 'y', .5), C('latch', '門', ['押す間', '切り替え'])],
+    run(s, p) { return { x: p.x, y: p.y, gate: s.gate ? 1 : 0 }; } });
+  def('math', { k: '算', r: 'san', cat: 'ctl', desc: '二つの信号の計算。b がなければつまみの値を使う。「段」は a を b の段数で刻む。', ins: [cv('a', 'a'), cv('b', 'b')], outs: [cv('out', '出')],
+    params: [C('op', '演算', ['足す', '掛ける', '大きい方', '小さい方', '差', '段', '反転']), P('amt', 'b（ない時）', .5)],
+    run(s, p, i) {
+      const a = i.a ?? 0, b = i.b ?? p.amt, k = Math.round(p.op * 6);
+      const n = Math.max(1, Math.round(b * 15));
+      return { out: clamp(k === 0 ? a + b : k === 1 ? a * b * 2 : k === 2 ? Math.max(a, b) : k === 3 ? Math.min(a, b) : k === 4 ? Math.abs(a - b) : k === 5 ? Math.round(a * n) / n : 1 - a, 0, 1) };
+    } });
+
+  const CATS = [['src', '源'], ['fx', '加工'], ['mix', '混ぜる'], ['ctl', '制御'], ['out', '出口']];
+  function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
+  const choiceIndex = (pd, v) => Math.round(clamp(v, 0, 1) * (pd.choice.length - 1));
+
+  // ---------- patch ----------
+  // patch = { mods: [{ id, type, p: { pid: base } }], cables: [{ from: [id, out], to: [id, in], amt }] }
+  let hueSeed = 0;
+  function newModule(patch, type) {
+    const d = D[type];
+    if (d.single && patch.mods.some((m) => m.type === type)) return patch.mods.find((m) => m.type === type);
+    const id = patch.mods.reduce((a, m) => Math.max(a, m.id), 0) + 1;
+    const m = { id, type, p: Object.fromEntries(d.params.map((x) => [x.id, x.d])), hue: (hueSeed = (hueSeed + 137.5) % 360), seed: (id * 7.31) % 10 };
+    patch.mods.push(m);
+    return m;
+  }
+  const mod = (patch, id) => patch.mods.find((m) => m.id === id);
+  function inPorts(m) { const d = D[m.type]; return [...d.ins, ...d.params.map((x) => ({ id: 'p:' + x.id, t: 'cv', n: x.n, param: x.id }))]; }
+  function portType(patch, id, port, dir) {
+    const m = mod(patch, id); if (!m) return null;
+    const list = dir === 'out' ? D[m.type].outs : inPorts(m);
+    const q = list.find((x) => x.id === port); return q ? q.t : null;
+  }
+  function connect(patch, from, to, amt = .5) {
+    const a = portType(patch, from[0], from[1], 'out'), b = portType(patch, to[0], to[1], 'in');
+    if (!a || !b || a !== b) return false;
+    patch.cables = patch.cables.filter((c) => !(c.to[0] === to[0] && c.to[1] === to[1]));
+    patch.cables.push({ from: from.slice(), to: to.slice(), amt });
+    return true;
+  }
+  function disconnect(patch, to) { const n = patch.cables.length; patch.cables = patch.cables.filter((c) => !(c.to[0] === to[0] && c.to[1] === to[1])); return n !== patch.cables.length; }
+  function removeModule(patch, id) { patch.mods = patch.mods.filter((m) => m.id !== id); patch.cables = patch.cables.filter((c) => c.from[0] !== id && c.to[0] !== id); }
+  const cableInto = (patch, id, port) => patch.cables.find((c) => c.to[0] === id && c.to[1] === port);
+
+  // which image modules to render, in what order, and which cables run backwards
+  // (those read the previous frame). Roots: the output, a cued module, and
+  // whatever a follower watches.
+  function compile(patch, cue) {
+    const isImg = (m) => D[m.type].cat !== 'ctl';
+    const imgIns = (m) => patch.cables.filter((c) => c.to[0] === m.id && D[m.type].ins.some((x) => x.id === c.to[1] && x.t === 'img'));
+    const roots = patch.mods.filter((m) => m.type === 'out' || m.id === cue);
+    for (const f of patch.mods.filter((m) => m.type === 'follow')) { const c = cableInto(patch, f.id, 'img'); if (c) { const s = mod(patch, c.from[0]); if (s) roots.push(s); } }
+    const need = new Set(), stack = roots.map((m) => m.id);
+    while (stack.length) { const id = stack.pop(); if (need.has(id)) continue; const m = mod(patch, id); if (!m || !isImg(m)) continue; need.add(id); for (const c of imgIns(m)) stack.push(c.from[0]); }
+    // Kahn's algorithm; when only cycles remain, take the module earliest in the rack
+    const order = [], placed = new Set(), back = new Set();
+    const rackIndex = new Map(patch.mods.map((m, k) => [m.id, k]));
+    const left = [...need].sort((a, b) => rackIndex.get(a) - rackIndex.get(b));
+    while (left.length) {
+      let k = left.findIndex((id) => imgIns(mod(patch, id)).every((c) => placed.has(c.from[0]) || !need.has(c.from[0])));
+      if (k < 0) k = 0;
+      const id = left.splice(k, 1)[0], m = mod(patch, id);
+      for (const c of imgIns(m)) if (need.has(c.from[0]) && !placed.has(c.from[0])) back.add(c);
+      order.push(id); placed.add(id);
+    }
+    const prevNeeded = new Set([...back].map((c) => c.from[0]));
+    for (const id of order) { const d = D[mod(patch, id).type]; if (d.state || d.type === 'src') prevNeeded.add(id); }
+    return { order, back, prevNeeded };
+  }
+
+  // control signals: every control module, then every parameter's effective value
+  function runControls(patch, rt, dt) {
+    for (const m of patch.mods) {
+      const d = D[m.type]; if (d.cat !== 'ctl') continue;
+      const s = rt.state[m.id] || (rt.state[m.id] = {});
+      const ins = {};
+      for (const port of d.ins) { if (port.t !== 'cv') continue; const c = cableInto(patch, m.id, port.id); if (c) ins[port.id] = valueOf(rt, c); }
+      rt.out[m.id] = d.run(s, rt.eff[m.id] || m.p, ins, dt);
+    }
+    for (const m of patch.mods) {
+      const d = D[m.type], e = {};
+      for (const pd of d.params) {
+        let v = m.p[pd.id];
+        for (const c of patch.cables) if (c.to[0] === m.id && c.to[1] === 'p:' + pd.id) v += c.amt * 2 * (valueOf(rt, c) * 2 - 1);
+        e[pd.id] = clamp(v, 0, 1);
+      }
+      rt.eff[m.id] = e;
+    }
+  }
+  function valueOf(rt, c) { const o = rt.out[c.from[0]]; const v = o ? o[c.from[1]] : 0; return Number.isFinite(v) ? v : 0; }
+  function gateIn(patch, rt, m, port) { const c = cableInto(patch, m.id, port); return c ? valueOf(rt, c) : null; }
+
+  // ---------- starting patches ----------
+  function build(spec, avail) {
+    const patch = { mods: [], cables: [] }, ids = {};
+    for (const [name, type, p] of spec.mods) { const m = newModule(patch, type); ids[name] = m.id; if (p) Object.assign(m.p, p); if (type === 'src' && p && p.which != null) m.p.which = Math.max(0, 'abc'.indexOf(p.which)) / 2; }
+    for (const [a, ao, b, bi, amt] of spec.cables) connect(patch, [ids[a], ao], [ids[b], bi], amt ?? .5);
+    return patch;
+  }
+  const PRESETS = [
+    { id: 'cloud', n: '粒の雲', desc: '素材の中心から拾った粒を、ゆっくり動く読み位置でばら撒き、エコーで重ねる。', mods: [
+      ['a', 'src', { which: 'a' }], ['g', 'grain', { spray: .5, size: .8, density: .7, window: .45, rate: .15 }], ['e', 'echo', { fb: .62, zoom: .55, hue: .52, way: .5 }], ['o', 'out'],
+      ['l1', 'lfo', { rate: .18 }], ['l2', 'lfo', { rate: .13, shape: .25 }], ['r', 'sh', { rate: .35, slew: .3 }]],
+      cables: [['a', 'out', 'g', 'in'], ['g', 'out', 'e', 'in'], ['e', 'out', 'o', 'in'], ['l1', 'out', 'g', 'p:sx', .3], ['l2', 'out', 'g', 'p:sy', .3], ['r', 'out', 'g', 'p:spray', .25]] },
+    { id: 'engrave', n: '版画', desc: 'A の明暗で縞の位相を曲げて線にし、B とリング変調する。', mods: [
+      ['a', 'src', { which: 'a' }], ['b', 'src', { which: 'b' }], ['o1', 'osc', { freq: .62, index: .6, spread: .12, drift: .52 }], ['r', 'ring', { way: .5 }], ['o', 'out'], ['c', 'chaos', { rate: .3 }]],
+      cables: [['a', 'out', 'o1', 'fm'], ['o1', 'out', 'r', 'in'], ['b', 'out', 'r', 'car'], ['r', 'out', 'o', 'in'], ['c', 'x', 'o1', 'p:angle', .15], ['c', 'y', 'o1', 'p:index', .3]] },
+    { id: 'mosh', n: '崩れる継ぎ目', desc: '乱が A と B を切り替え、崩が更新を止めて、切り替わりの動きだけで絵を引きずる。刻で刷新。', mods: [
+      ['a', 'src', { which: 'a' }], ['b', 'src', { which: 'b' }], ['m', 'morph', { mode: 1 / 8, t: .5, b: .02 }], ['k', 'mosh', { leak: .03, push: .7 }], ['o', 'out'],
+      ['ck', 'clock', { bpm: .25, div: .25 }], ['r', 'sh', { slew: 0 }], ['l', 'lfo', { rate: .3 }]],
+      cables: [['a', 'out', 'm', 'P'], ['b', 'out', 'm', 'Q'], ['m', 'out', 'k', 'in'], ['k', 'out', 'o', 'in'], ['ck', 'gate', 'r', 'trig'], ['r', 'out', 'm', 'p:t', .5], ['l', 'out', 'm', 'p:a', .3]] },
+    { id: 'growth', n: '増殖', desc: 'A の明るい所から反応拡散が育ち、B の色で喋る。', mods: [
+      ['a', 'src', { which: 'a' }], ['b', 'src', { which: 'b' }], ['z', 'rd', { seed: .6, tint: .2 }], ['v', 'voc', { detail: .7 }], ['o', 'out'], ['l', 'lfo', { rate: .12, shape: .25 }]],
+      cables: [['a', 'out', 'z', 'in'], ['z', 'out', 'v', 'mod'], ['b', 'out', 'v', 'car'], ['v', 'out', 'o', 'in'], ['l', 'out', 'z', 'p:kill', .08]] },
+    { id: 'loop', n: '帰還の折り目', desc: '混で A と帰ってきた絵を合わせ、折って渦に巻いて、また混へ戻す。カオスが利得を揺らす。', mods: [
+      ['a', 'src', { which: 'a' }], ['x', 'mixer', { l0: .45, l1: .6, way: .5 }], ['f', 'fold', { gain: .3 }], ['w', 'coords', { way: .75, amount: .35, spin: .6 }], ['o', 'out'], ['c', 'chaos', { kind: 1, rate: .45 }]],
+      cables: [['a', 'out', 'x', 'i0'], ['x', 'out', 'f', 'in'], ['f', 'out', 'w', 'in'], ['w', 'out', 'x', 'i1'], ['f', 'out', 'o', 'in'], ['c', 'x', 'f', 'p:gain', .25], ['c', 'z', 'w', 'p:amount', .2]] },
+    { id: 'sorting', n: '並べ替えの走り', desc: 'B を明るさ順に並べ、包が走を吹かせ、A と XOR で化けさせる。', mods: [
+      ['a', 'src', { which: 'a' }], ['b', 'src', { which: 'b' }], ['s', 'sort', { cells: .55 }], ['h', 'smear', { amount: .5, th: .3 }], ['x', 'bits', { keep: .6 }], ['o', 'out'],
+      ['l', 'lfo', { rate: .2, shape: .25 }], ['ck', 'clock', { bpm: .45, div: .5 }], ['e', 'env', { loop: 0, dec: .35 }]],
+      cables: [['b', 'out', 's', 'in'], ['s', 'out', 'h', 'in'], ['h', 'out', 'x', 'a'], ['a', 'out', 'x', 'b'], ['x', 'out', 'o', 'in'], ['l', 'out', 's', 'p:amount', .5], ['ck', 'gate', 'e', 'trig'], ['e', 'out', 'h', 'p:amount', .5]] },
+  ];
+  function preset(id, avail) { const s = PRESETS.find((x) => x.id === id) || PRESETS[0]; return build(s, avail); }
+
+  // ---------- the patch dice: wiring shape first, then parts ----------
+  const FX = { echo: 1.2, comb: 1, grain: 1.2, crush: 1, fold: 1.1, drive: .9, ring: .8, filter: 1, coords: 1, smear: 1, sort: .7, bleed: .8, time: .6, mosh: .5, rd: .5 };
+  const CTL = { lfo: 3, sh: 2, chaos: 1.5, env: 1, seq: 1 };
+  function weighted(rng, t) { let s = 0; for (const k in t) s += t[k]; let r = rng() * s; for (const k in t) { r -= t[k]; if (r <= 0) return k; } return Object.keys(t)[0]; }
+  function dice(rng, avail) {
+    const shapes = { serial: 3, branch: 2, loop: 2, side: 1.5, gen: 1 };
+    const shape = weighted(rng, shapes), patch = { mods: [], cables: [] }, names = [];
+    const add = (type) => { const m = newModule(patch, type); const d = D[type]; for (const pd of d.params) m.p[pd.id] = pd.choice ? Math.floor(rng() * pd.choice.length) / Math.max(1, pd.choice.length - 1) : clamp(pd.d + (rng() - .5) * .6, 0, 1); return m; };
+    const heavy = new Set(['mosh', 'rd', 'time']);
+    let heavyUsed = false;
+    const fx = () => { let t; do { t = weighted(rng, FX); } while (heavy.has(t) && heavyUsed); if (heavy.has(t)) heavyUsed = true; return add(t); };
+    const src = (k) => { const m = add('src'); m.p.which = 'abc'.indexOf(avail[k % avail.length] || 'a') / 2; m.p.zoom = .5; m.p.x = .5; m.p.y = .5; return m; };
+    const wire = (a, b, port = 'in') => connect(patch, [a.id, 'out'], [b.id, port]);
+    const label = (m) => D[m.type].k;
+    let tail, desc;
+    if (shape === 'serial') {
+      const a = src(0), chain = [a]; const n = 2 + Math.floor(rng() * 3);
+      for (let k = 0; k < n; k++) { const f = fx(); wire(chain[chain.length - 1], f); chain.push(f); }
+      tail = chain[chain.length - 1]; desc = '直列：' + chain.map(label).join(' → ');
+    } else if (shape === 'branch') {
+      const a = src(0), b = src(1), f1 = fx(), f2 = fx(), m = add(rng() < .5 ? 'morph' : 'mixer');
+      wire(a, f1); wire(b, f2);
+      if (m.type === 'morph') { wire(f1, m, 'P'); wire(f2, m, 'Q'); } else { wire(f1, m, 'i0'); wire(f2, m, 'i1'); }
+      tail = m; if (rng() < .6) { const f3 = fx(); wire(m, f3); tail = f3; }
+      desc = `分岐して合流：${label(a)}A → ${label(f1)}、${label(b)}B → ${label(f2)} → ${label(m)}${tail !== m ? ' → ' + label(tail) : ''}`;
+    } else if (shape === 'loop') {
+      const a = src(0), x = add('mixer'), f1 = fx(), f2 = fx();
+      x.p.way = [1, 2, 3][Math.floor(rng() * 3)] / 4; x.p.l1 = .45 + rng() * .25;
+      wire(a, x, 'i0'); wire(x, f1); wire(f1, f2); wire(f2, x, 'i1');
+      tail = f1; desc = `帰還：${label(a)} → 混 → ${label(f1)} → ${label(f2)} ↺ 混`;
+    } else if (shape === 'side') {
+      const a = src(0), b = src(1), g = add(rng() < .5 ? 'gate' : 'voc'), f = fx();
+      if (g.type === 'gate') { wire(a, g, 'in'); wire(b, f); wire(f, g, 'key'); } else { wire(a, f); wire(f, g, 'mod'); wire(b, g, 'car'); }
+      tail = g; desc = g.type === 'gate' ? `サイドチェイン：B → ${label(f)} が A の門を開け閉め` : `ボコーダー：A → ${label(f)} を形に、B を色に`;
+    } else {
+      const o = add(rng() < .5 ? 'osc' : 'noise'), a = src(0), f = fx(), r = add(rng() < .5 ? 'ring' : 'bits');
+      if (o.type === 'osc') wire(a, o, 'fm');
+      wire(o, f); if (r.type === 'ring') { wire(f, r, 'in'); wire(a, r, 'car'); } else { wire(f, r, 'a'); wire(a, r, 'b'); }
+      tail = r; desc = `生成：${label(o)} → ${label(f)} → ${label(r)}（A と）`;
+    }
+    const out = add('out'); wire(tail, out);
+    // modulation: one to three control sources onto parameters that move the picture
+    const targets = patch.mods.filter((m) => D[m.type].cat !== 'ctl' && m.type !== 'out' && m.type !== 'src');
+    const nc = 1 + Math.floor(rng() * 3), mods = [];
+    for (let k = 0; k < nc && targets.length; k++) {
+      const c = add(weighted(rng, CTL)), t = targets[Math.floor(rng() * targets.length)];
+      const ps = D[t.type].params.filter((pd) => !pd.choice || rng() < .25);
+      const pd = ps[Math.floor(rng() * ps.length)];
+      const outPort = D[c.type].outs[0].id;
+      connect(patch, [c.id, outPort], [t.id, 'p:' + pd.id], (rng() < .2 ? -1 : 1) * (.15 + rng() * .35));
+      mods.push(`${D[c.type].k}→${D[t.type].k}の${pd.n}`);
+    }
+    return { patch, desc: desc + (mods.length ? '。' + mods.join('、') : '') };
+  }
+
+  return { D, CATS, PRESETS, clamp, choiceIndex, newModule, mod, inPorts, portType, connect, disconnect, removeModule, cableInto, compile, runControls, valueOf, gateIn, preset, dice };
+}
+if (typeof module !== 'undefined') module.exports = KairoModules;
+
+(() => {
+const $ = (id) => document.getElementById(id);
+const cv = $('cv');
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in attrs || {}) { const v = attrs[k]; if (v == null || v === false) continue; if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+let msgTimer = 0, undoPatch = null;
+function msg(text, err, undo) {
+  const m = $('msg'); m.textContent = text || ''; m.classList.toggle('err', !!err);
+  $('undo').hidden = !undo;
+  clearTimeout(msgTimer); if (text && !err) msgTimer = setTimeout(() => { if (m.textContent === text) { m.textContent = ''; $('undo').hidden = true; } }, undo ? 15000 : 8000);
+}
+
+let E = null;
+try { E = KairoEngine(cv); } catch (e) { console.error(e); }
+if (!E) { msg('この画面では WebGL2 が使えないため動きません。新しめの Chrome、Safari、Firefox で開いてください。', true); return; }
+const K = KairoModules(), D = K.D;
+const phone = Math.min(screen.width, screen.height) < 700;
+const S = { aspect: 'a', res: phone ? 540 : 720, playing: true, cue: null };
+let patch = K.preset('engrave', ['a', 'b']);
+let rt = { state: {}, out: {}, eff: {} };
+let comp = null, dirty = true;
+
+// ---------- sizing ----------
+function aspectValue() {
+  if (S.aspect !== 'a') { const [w, hh] = S.aspect.split(':').map(Number); return w / hh; }
+  const s = E.slots.find((x) => x.el); return s ? clamp(s.w / s.h, .4, 2.5) : 4 / 3;
+}
+function applySize() {
+  const a = aspectValue(), L = S.res;
+  let w = a >= 1 ? L : L * a, hh = a >= 1 ? L / a : L;
+  w = Math.max(2, Math.round(w / 2) * 2); hh = Math.max(2, Math.round(hh / 2) * 2);
+  E.resize(w, hh); dirty = true;
+  document.documentElement.style.setProperty('--asp', (w / hh).toFixed(4));
+}
+$('res').value = String(S.res);
+$('res').addEventListener('change', () => { S.res = +$('res').value; applySize(); });
+$('aspect').addEventListener('change', () => { S.aspect = $('aspect').value; applySize(); });
+
+// ---------- materials ----------
+const files = [0, 1, 2].map((i) => $('file' + i)), slotUI = [], URLS = [null, null, null], LET = ['A', 'B', 'C'];
+function buildSlots() {
+  for (let i = 0; i < 3; i++) {
+    const drop = h('button', { class: 'drop', type: 'button', 'aria-label': `${LET[i]} に写真か動画を入れる`, onclick: () => files[i].click() }, h('span', { class: 'ltr' }, LET[i]), h('span', { class: 'ph' }, '入れる'));
+    const nm = h('span', {}, '空き'), x = h('button', { class: 'x', type: 'button', hidden: true, onclick: () => clearSlot(i) }, '外す');
+    $('slots').append(h('div', { class: 'slot' }, drop, h('div', { class: 'meta' }, nm, x)));
+    slotUI.push({ drop, nm, x });
+    files[i].addEventListener('change', () => { const f = files[i].files[0]; if (f) loadFile(i, f); files[i].value = ''; });
+    dropZone(drop, (fl) => loadFile(i, fl[0]));
+  }
+}
+function dropZone(el, onFiles) {
+  el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('on'); });
+  el.addEventListener('dragleave', () => el.classList.remove('on'));
+  el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('on'); const fl = [...(e.dataTransfer?.files || [])].filter((f) => /^(image|video)\//.test(f.type) || /\.(mp4|mov|m4v|webm|mkv|jpe?g|png|gif|webp|heic|avif)$/i.test(f.name)); if (fl.length) onFiles(fl); });
+}
+function loadFile(i, file) {
+  const isVid = file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name), url = URL.createObjectURL(file);
+  const fail = () => { URL.revokeObjectURL(url); msg(`「${file.name}」を開けませんでした。${isVid ? 'MP4 か WebM で試してください。' : 'JPEG か PNG で試してください。'}`, true); };
+  if (isVid) {
+    const v = document.createElement('video');
+    v.muted = true; v.loop = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.preload = 'auto';
+    v.addEventListener('loadeddata', () => {
+      place(i, v, 'video', v.videoWidth, v.videoHeight, url, file.name);
+      if ('requestVideoFrameCallback' in v) { const cb = () => { if (E.slots[i].el !== v) return; E.slots[i].fresh = true; v.requestVideoFrameCallback(cb); }; v.requestVideoFrameCallback(cb); } else v._poll = true;
+      if (!S.playing) v.pause();
+    }, { once: true });
+    v.addEventListener('error', fail, { once: true });
+    v.src = url; v.play().catch(() => {});
+  } else {
+    const img = new Image();
+    img.onload = () => {
+      let w = img.naturalWidth, hh = img.naturalHeight, src = img; const max = 2048;
+      if (Math.max(w, hh) > max) { const k = max / Math.max(w, hh), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(hh * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); src = c; w = c.width; hh = c.height; }
+      place(i, src, 'image', w, hh, url, file.name, img);
+    };
+    img.onerror = fail; img.src = url;
+  }
+}
+function place(i, el, kind, w, hh, url, name, thumb) {
+  const old = E.slots[i].el; if (old && old.tagName === 'VIDEO') { old.pause(); old.removeAttribute('src'); old.load(); }
+  if (URLS[i]) URL.revokeObjectURL(URLS[i]); URLS[i] = url;
+  E.setSource(i, el, kind, w, hh);
+  const u = slotUI[i]; u.drop.querySelectorAll('img,video,canvas').forEach((n) => n.remove()); u.drop.querySelector('.ph').hidden = true;
+  u.drop.append(thumb || el); u.drop.classList.add('full'); u.nm.textContent = name; u.nm.title = name; u.x.hidden = false;
+  msg(`${LET[i]} に「${name}」を入れました。`); refresh(); applySize();
+}
+function clearSlot(i) {
+  const old = E.slots[i].el; if (old && old.tagName === 'VIDEO') { old.pause(); old.removeAttribute('src'); old.load(); }
+  E.setSource(i, null); if (URLS[i]) { URL.revokeObjectURL(URLS[i]); URLS[i] = null; }
+  const u = slotUI[i]; u.drop.querySelectorAll('img,video,canvas').forEach((n) => n.remove()); u.drop.querySelector('.ph').hidden = false; u.drop.classList.remove('full');
+  u.nm.textContent = '空き'; u.x.hidden = true; refresh(); applySize();
+}
+function refresh() {
+  const any = E.slots.some((s) => s.el);
+  $('empty').hidden = any; $('stage').classList.toggle('loaded', any);
+  $('still').disabled = !any; $('rec').disabled = !any || mime === null; dirty = true;
+}
+document.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => files[+b.dataset.pick].click()));
+dropZone($('stage'), (fl) => { let k = 0; for (const f of fl) { while (k < 3 && E.slots[k].el) k++; if (k >= 3) { msg('空いている枠がありません。素材の枠に直接ドロップすると差し替えます。'); break; } loadFile(k, f); k++; } });
+const avail = () => { const a = ['a', 'b', 'c'].filter((k, i) => E.slots[i].el); return a.length ? a : ['a', 'b']; };
+
+// ---------- the rack ----------
+const rack = $('rack'), wrap = $('rackWrap'), svg = $('cables');
+const refs = new Map(); // id -> { el, scope, trace, dials: { pid: { dial, out } }, steps: [] }
+const label = (m) => D[m.type].k + (patch.mods.filter((x) => x.type === m.type).length > 1 ? ' ' + (patch.mods.filter((x) => x.type === m.type).indexOf(m) + 1) : '');
+function fmtVal(pd, v) { return pd.fmt ? pd.fmt(v) : v.toFixed(2); }
+function jack(m, port, t, dir, n) { return h('button', { type: 'button', class: `jk ${t} ${dir}`, 'data-m': m.id, 'data-p': port, 'data-dir': dir, 'data-t': t, 'aria-label': `${label(m)}の${dir === 'out' ? '出力' : '入力'}「${n}」`, title: n }); }
+function knob(m, pd, mini) {
+  const r = refs.get(m.id), wrapEl = h('div', { class: 'kn' + (pd.choice ? ' choice' : '') });
+  wrapEl.append(jack(m, 'p:' + pd.id, 'cv', 'in', pd.n));
+  if (pd.choice) {
+    const sel = h('select', { 'aria-label': pd.n });
+    pd.choice.forEach((c, i) => sel.append(h('option', { value: i }, c)));
+    sel.value = String(K.choiceIndex(pd, m.p[pd.id]));
+    sel.addEventListener('change', () => { m.p[pd.id] = pd.choice.length > 1 ? +sel.value / (pd.choice.length - 1) : 0; dirty = true; });
+    wrapEl.append(sel, h('label', { title: pd.n }, pd.n));
+  } else {
+    const dial = h('div', { class: 'dial', role: 'slider', tabindex: 0, 'aria-label': pd.n, 'aria-valuemin': 0, 'aria-valuemax': 100 });
+    const out = h('output', {});
+    const set = (v) => { m.p[pd.id] = clamp(v, 0, 1); dial.style.setProperty('--v', m.p[pd.id].toFixed(3)); dial.setAttribute('aria-valuenow', Math.round(m.p[pd.id] * 100)); out.textContent = fmtVal(pd, m.p[pd.id]); dirty = true; };
+    set(m.p[pd.id]);
+    let drag = null;
+    dial.addEventListener('pointerdown', (e) => { e.preventDefault(); dial.setPointerCapture(e.pointerId); drag = { y: e.clientY, v: m.p[pd.id] }; });
+    dial.addEventListener('pointermove', (e) => { if (drag) set(drag.v + (drag.y - e.clientY) / (e.shiftKey ? 600 : 150)); });
+    const end = () => { drag = null; }; dial.addEventListener('pointerup', end); dial.addEventListener('pointercancel', end);
+    dial.addEventListener('dblclick', () => set(pd.d));
+    dial.addEventListener('wheel', (e) => { e.preventDefault(); set(m.p[pd.id] - e.deltaY * .0008); }, { passive: false });
+    dial.addEventListener('keydown', (e) => { const s = e.shiftKey ? .1 : .01; if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { set(m.p[pd.id] + s); e.preventDefault(); } if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { set(m.p[pd.id] - s); e.preventDefault(); } });
+    wrapEl.append(dial, h('label', { title: pd.n }, pd.n), out);
+    r.dials[pd.id] = { dial, out };
+  }
+  const c = K.cableInto(patch, m.id, 'p:' + pd.id);
+  if (c) wrapEl.append(h('input', { type: 'range', class: 'amt', min: -100, max: 100, value: Math.round(c.amt * 100), title: '変調の量（左で逆向き）', 'aria-label': `${pd.n}の変調の量`, oninput: (e) => { c.amt = +e.target.value / 100; dirty = true; } }));
+  return wrapEl;
+}
+function panel(m) {
+  const d = D[m.type], img = d.cat !== 'ctl';
+  const r = { dials: {}, steps: [] }; refs.set(m.id, r);
+  const el = h('section', { class: `mod cat-${d.cat}`, 'data-id': m.id });
+  const head = h('header', {}, h('b', {}, label(m)), h('i', {}, d.r), h('span', { class: 'grow' }));
+  if (img && m.type !== 'out') head.append(h('button', { class: 'cueB', type: 'button', 'aria-pressed': String(S.cue === m.id), title: 'この部品の出力を画面に出す', onclick: () => cue(m.id) }, '聴く'));
+  if (m.type !== 'out') head.append(h('button', { class: 'x', type: 'button', 'aria-label': `${label(m)}を外す`, onclick: () => { snapshot(); K.removeModule(patch, m.id); if (S.cue === m.id) S.cue = null; bump(); msg(`${label(m)}を外しました。`, false, true); } }, '×'));
+  el.append(head, h('p', { class: 'desc' }, d.desc));
+  if (img) { r.scope = h('canvas', { class: 'scope', width: 120, height: 90 }); el.append(r.scope); }
+  else if (d.pad) {
+    const dot = h('i'), pad = h('div', { class: 'pad', role: 'slider', 'aria-label': 'x と y', tabindex: 0 }, dot);
+    const s = () => rt.state[m.id] || (rt.state[m.id] = {});
+    const place = () => { dot.style.left = m.p.x * 100 + '%'; dot.style.top = (1 - m.p.y) * 100 + '%'; };
+    const at = (e) => { const b = pad.getBoundingClientRect(); m.p.x = clamp((e.clientX - b.left) / b.width, 0, 1); m.p.y = clamp(1 - (e.clientY - b.top) / b.height, 0, 1); place(); };
+    pad.addEventListener('pointerdown', (e) => { e.preventDefault(); pad.setPointerCapture(e.pointerId); at(e); const st = s(); st.gate = Math.round(m.p.latch) ? !st.gate : true; pad.classList.toggle('down', st.gate); });
+    pad.addEventListener('pointermove', (e) => { if (e.buttons) at(e); });
+    pad.addEventListener('pointerup', () => { const st = s(); if (!Math.round(m.p.latch)) { st.gate = false; pad.classList.remove('down'); } });
+    place(); r.pad = pad; el.append(pad);
+  } else { r.trace = h('canvas', { class: 'trace', width: 240, height: 34 }); el.append(r.trace); }
+  const ins = d.ins; if (ins.length) el.append(h('div', { class: 'jrow ins' }, ins.map((p) => h('span', { class: 'jl' }, jack(m, p.id, p.t, 'in', p.n), p.n))));
+  if (d.button) el.append(h('button', { class: 'mbtn', type: 'button', onclick: () => { (rt.state[m.id] || (rt.state[m.id] = {})).btn = true; dirty = true; } }, d.button[1]));
+  if (d.latch) { const b = h('button', { class: 'mbtn', type: 'button', 'aria-pressed': 'false', onclick: () => { const st = rt.state[m.id] || (rt.state[m.id] = {}); st.latch = !st.latch; b.setAttribute('aria-pressed', String(st.latch)); dirty = true; } }, d.latch[1]); el.append(b); }
+  if (d.params.length) {
+    const steps = m.type === 'seq' ? d.params.filter((p) => /^s\d$/.test(p.id)) : [];
+    const main = d.params.filter((p) => !steps.includes(p));
+    el.append(h('div', { class: 'knobs' }, main.map((p) => knob(m, p))));
+    if (steps.length) { const g = h('div', { class: 'knobs mini' }, steps.map((p) => knob(m, p, true))); el.append(g); r.steps = [...g.children]; }
+  }
+  if (d.outs.length) el.append(h('div', { class: 'jrow outs' }, d.outs.map((p) => h('span', { class: 'jl' }, p.n, jack(m, p.id, p.t, 'out', p.n)))));
+  r.el = el;
+  return el;
+}
+function buildRack() {
+  rack.textContent = ''; refs.clear();
+  for (const m of patch.mods) rack.append(panel(m));
+  for (const m of patch.mods) for (const pd of D[m.type].params) { const c = K.cableInto(patch, m.id, 'p:' + pd.id), r = refs.get(m.id).dials[pd.id]; if (c && r) r.dial.classList.add('cvon'); }
+  observeScopes(); scheduleCables();
+}
+let cableRaf = 0;
+function scheduleCables() { cancelAnimationFrame(cableRaf); cableRaf = requestAnimationFrame(drawCables); }
+function jackAt(id, port, dir) { return rack.querySelector(`.jk[data-m="${id}"][data-p="${CSS.escape(port)}"][data-dir="${dir}"]`); }
+function center(el, wr) { const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2 - wr.left, y: b.top + b.height / 2 - wr.top }; }
+const NS = 'http://www.w3.org/2000/svg';
+function cablePath(a, b) { const sag = 26 + Math.hypot(b.x - a.x, b.y - a.y) * .28; return `M${a.x.toFixed(1)},${a.y.toFixed(1)} C${a.x.toFixed(1)},${(a.y + sag).toFixed(1)} ${b.x.toFixed(1)},${(b.y + sag).toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`; }
+function drawCables() {
+  const wr = wrap.getBoundingClientRect();
+  svg.setAttribute('viewBox', `0 0 ${wr.width} ${wr.height}`); svg.textContent = '';
+  rack.querySelectorAll('.jk.on').forEach((j) => { j.classList.remove('on'); j.style.removeProperty('--c'); });
+  for (const c of patch.cables) {
+    const a = jackAt(c.from[0], c.from[1], 'out'), b = jackAt(c.to[0], c.to[1], 'in'), m = K.mod(patch, c.from[0]);
+    if (!a || !b || !m) continue;
+    const pa = center(a, wr), pb = center(b, wr), col = `hsl(${m.hue.toFixed(0)} 72% 56%)`, isImg = a.dataset.t === 'img', d = cablePath(pa, pb);
+    const sh = document.createElementNS(NS, 'path'); sh.setAttribute('d', d); sh.setAttribute('class', 'shadow'); sh.setAttribute('stroke-width', isImg ? 7 : 4.5); svg.append(sh);
+    const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); p.setAttribute('stroke', col); p.setAttribute('stroke-width', isImg ? 4.5 : 2.5); if (!isImg) p.setAttribute('stroke-dasharray', '1 0'); p.setAttribute('opacity', isImg ? .95 : .85); svg.append(p);
+    for (const j of [a, b]) { j.classList.add('on'); j.style.setProperty('--c', col); }
+  }
+  if (tempLine) svg.append(tempLine);
+}
+new ResizeObserver(scheduleCables).observe(rack);
+window.addEventListener('resize', scheduleCables);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleCables);
+function bump() { comp = null; dirty = true; buildRack(); }
+
+// ---------- patching: tap one jack, then another; or drag between them ----------
+let armed = null, press = null, tempLine = null;
+const jinfo = (j) => ({ id: +j.dataset.m, port: j.dataset.p, dir: j.dataset.dir, t: j.dataset.t });
+function arm(j) {
+  disarm(); armed = j; j.classList.add('armed'); rack.classList.add('arming');
+  const a = jinfo(j);
+  rack.querySelectorAll('.jk').forEach((x) => { const b = jinfo(x); if (b.dir !== a.dir && b.t === a.t) x.classList.add('ok'); });
+  msg(a.dir === 'out' ? 'つなぐ先の入力を押してください（もう一度押すと取りやめ）。' : 'つなぐ元の出力を押してください（もう一度押すと取りやめ）。');
+}
+function disarm() { if (armed) armed.classList.remove('armed'); armed = null; rack.classList.remove('arming'); rack.querySelectorAll('.jk.ok').forEach((x) => x.classList.remove('ok')); }
+function tryConnect(j1, j2) {
+  const a = jinfo(j1), b = jinfo(j2);
+  if (a.dir === b.dir || a.t !== b.t) return false;
+  const o = a.dir === 'out' ? a : b, i = a.dir === 'out' ? b : a;
+  snapshot();
+  if (!K.connect(patch, [o.id, o.port], [i.id, i.port], .5)) return false;
+  const om = K.mod(patch, o.id), im = K.mod(patch, i.id);
+  const ip = K.inPorts(im).find((x) => x.id === i.port);
+  bump(); msg(`${label(om)} → ${label(im)}の${ip ? ip.n : ''}${o.id === i.id || compileLater(o.id, i.id) ? '（帰還：一こま遅れで回ります）' : ''}`, false, true);
+  return true;
+}
+function compileLater(from, to) { const c = K.compile(patch, S.cue); return [...c.back].some((x) => x.from[0] === from && x.to[0] === to); }
+function tapJack(j) {
+  if (armed) { if (armed === j) { disarm(); msg(''); return; } if (tryConnect(armed, j)) { disarm(); return; } arm(j); return; }
+  const a = jinfo(j);
+  if (a.dir === 'in' && K.cableInto(patch, a.id, a.port)) { snapshot(); K.disconnect(patch, [a.id, a.port]); bump(); msg('線を外しました。', false, true); return; }
+  arm(j);
+}
+rack.addEventListener('pointerdown', (e) => {
+  const j = e.target.closest('.jk'); if (!j) { if (armed && !e.target.closest('.dial,select,input,button,.pad')) { disarm(); msg(''); } return; }
+  e.preventDefault(); press = { j, x: e.clientX, y: e.clientY, moved: false, id: e.pointerId }; j.setPointerCapture(e.pointerId);
+});
+rack.addEventListener('pointermove', (e) => {
+  if (!press || e.pointerId !== press.id) return;
+  if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 8) return;
+  press.moved = true;
+  const wr = wrap.getBoundingClientRect();
+  if (!tempLine) { tempLine = document.createElementNS(NS, 'path'); tempLine.setAttribute('stroke', 'var(--hot)'); tempLine.setAttribute('stroke-width', 3); tempLine.setAttribute('stroke-dasharray', '6 5'); svg.append(tempLine); }
+  tempLine.setAttribute('d', cablePath(center(press.j, wr), { x: e.clientX - wr.left, y: e.clientY - wr.top }));
+});
+const pressEnd = (e) => {
+  if (!press || e.pointerId !== press.id) return;
+  const p = press; press = null;
+  if (tempLine) { tempLine.remove(); tempLine = null; }
+  if (p.moved) { const t = document.elementFromPoint(e.clientX, e.clientY)?.closest('.jk'); if (t && t !== p.j) { disarm(); if (!tryConnect(p.j, t)) msg('その二つはつなげません（画像と制御は別の線です）。'); } }
+  else tapJack(p.j);
+};
+rack.addEventListener('pointerup', pressEnd); rack.addEventListener('pointercancel', pressEnd);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && armed) { disarm(); msg(''); } });
+
+// ---------- cue: listen to one module on the screen ----------
+function cue(id) {
+  S.cue = S.cue === id ? null : id; comp = null; dirty = true;
+  rack.querySelectorAll('.mod').forEach((el) => el.classList.toggle('cue', +el.dataset.id === S.cue));
+  rack.querySelectorAll('.cueB').forEach((b) => b.setAttribute('aria-pressed', String(+b.closest('.mod').dataset.id === S.cue)));
+  const t = $('cueTag'); t.hidden = S.cue == null; if (S.cue != null) t.textContent = `${label(K.mod(patch, S.cue))}を聴いています`;
+}
+
+// ---------- palette, examples, dice ----------
+function snapshot() { undoPatch = JSON.parse(JSON.stringify(patch)); }
+$('undo').addEventListener('click', () => { if (!undoPatch) return; const p = undoPatch; undoPatch = null; patch = p; rt = { state: {}, out: {}, eff: {} }; S.cue = null; cue(null); bump(); msg('元に戻しました。'); });
+function loadPatch(p, text) { snapshot(); patch = p; rt = { state: {}, out: {}, eff: {} }; S.cue = null; cue(null); bump(); msg(text, false, true); }
+function buildPalette() {
+  const pal = $('palette'); pal.textContent = '';
+  for (const [cat, name] of K.CATS) {
+    const list = Object.values(D).filter((d) => d.cat === cat); if (!list.length) continue;
+    pal.append(h('h3', {}, name));
+    for (const d of list) pal.append(h('button', { type: 'button', style: `--k:var(--${cat})`, onclick: () => {
+      if (d.single && patch.mods.some((m) => m.type === d.type)) { msg('出力は一つだけです。'); return; }
+      snapshot(); const m = K.newModule(patch, d.type); bump(); togglePalette(false);
+      const el = rack.querySelector(`.mod[data-id="${m.id}"]`); if (el) { el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); el.classList.add('flash'); }
+      msg(`${label(m)}を足しました。端子を押して線をつないでください。`, false, true);
+    } }, h('b', {}, d.k), h('span', {}, d.desc)));
+  }
+}
+function togglePalette(on) { const p = $('palette'); p.hidden = on === undefined ? !p.hidden : !on; $('addBtn').setAttribute('aria-expanded', String(!p.hidden)); }
+$('addBtn').addEventListener('click', () => togglePalette());
+$('clearBtn').addEventListener('click', () => { const p = { mods: [], cables: [] }; K.newModule(p, 'out'); loadPatch(p, '全部外しました。＋ 部品を足すから組み直せます。'); });
+for (const pr of K.PRESETS) $('presets').append(h('button', { type: 'button', title: pr.desc, onclick: () => loadPatch(K.preset(pr.id, avail()), `例「${pr.n}」：${pr.desc}`) }, pr.n));
+$('rollPatch').addEventListener('click', () => { const { patch: p, desc } = K.dice(Math.random, avail()); loadPatch(p, '振りました。' + desc + '。'); });
+$('rollKnobs').addEventListener('click', () => {
+  snapshot(); const R = Math.random;
+  for (const m of patch.mods) for (const pd of D[m.type].params) {
+    if (m.type === 'src' && pd.id === 'which') continue;
+    if (pd.choice) { if (R() < .3) m.p[pd.id] = Math.floor(R() * pd.choice.length) / Math.max(1, pd.choice.length - 1); }
+    else m.p[pd.id] = clamp(pd.d + (R() - .5) * .8, 0, 1);
+  }
+  for (const c of patch.cables) if (c.to[1].startsWith('p:')) c.amt = clamp(c.amt + (R() - .5) * .5, -1, 1);
+  bump(); msg('配線はそのままで、つまみだけ振りました。', false, true);
+});
+
+// ---------- transport and saving ----------
+function setPlaying(p) {
+  S.playing = p; const b = $('play'); b.setAttribute('aria-pressed', String(p)); b.textContent = p ? '一時停止' : '再生';
+  for (const s of E.slots) if (s.el && s.el.tagName === 'VIDEO') { if (p) s.el.play().catch(() => {}); else s.el.pause(); }
+}
+$('play').addEventListener('click', () => setPlaying(!S.playing));
+const inViewer = !!(window.claude && typeof window.claude.use === 'function');
+const DLP = inViewer ? window.claude.use('downloads').catch(() => null) : null;
+function stamp() { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; }
+async function deliver(name, blob) {
+  if (inViewer) {
+    const dl = await DLP; if (!dl) { msg('この表示ではファイルを保存できません。', true); return; }
+    try { await dl.save({ filename: name, data: blob }); msg(`「${name}」を保存しました。`); }
+    catch (e) { const c = e && e.code; msg(c === 'declined' ? '保存をやめました。' : c === 'rate_limited' ? '保存の確認がまだ開いています。閉じてからもう一度押してください。' : c === 'host_unavailable' ? 'このアプリでは保存できません。ブラウザかパソコンで開いてください。' : 'この表示ではファイルを保存できません。', c !== 'declined'); }
+    return;
+  }
+  const url = URL.createObjectURL(blob), a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  msg(`「${name}」を書き出しました。`);
+}
+$('still').addEventListener('click', () => cv.toBlob((b) => { if (b) deliver(`kairo-${stamp()}.png`, b); else msg('静止画を作れませんでした。', true); }, 'image/png'));
+function pickMime() { if (!window.MediaRecorder || !cv.captureStream) return null; for (const m of ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']) { try { if (MediaRecorder.isTypeSupported(m)) return m; } catch (e) {} } return ''; }
+const mime = pickMime();
+let rec = null, recChunks = [], recStart = 0;
+$('rec').addEventListener('click', () => {
+  if (rec) { rec.stop(); return; }
+  if (mime === null) { msg('このブラウザは録画に対応していません。', true); return; }
+  const stream = cv.captureStream(30), [W] = E.size;
+  try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: W >= 1000 ? 12e6 : 8e6 } : { videoBitsPerSecond: 8e6 }); } catch (e) { msg('録画を始められませんでした：' + e.message, true); rec = null; return; }
+  recChunks = []; const r = rec;
+  r.ondataavailable = (e) => { if (e.data && e.data.size) recChunks.push(e.data); };
+  r.onstop = () => { stream.getTracks().forEach((t) => t.stop()); const type = r.mimeType || mime || 'video/webm', blob = new Blob(recChunks, { type }); rec = null; recChunks = [];
+    $('rec').setAttribute('aria-pressed', 'false'); $('recLabel').textContent = '録画'; $('recBadge').hidden = true;
+    if (blob.size) deliver(`kairo-${stamp()}.${type.includes('mp4') ? 'mp4' : 'webm'}`, blob); else msg('録画が空でした。', true); };
+  r.start(500); recStart = performance.now();
+  $('rec').setAttribute('aria-pressed', 'true'); $('recLabel').textContent = '止めて保存'; $('recBadge').hidden = false;
+});
+
+// ---------- scopes only for panels on screen ----------
+const visible = new Set();
+const io = new IntersectionObserver((es) => { for (const e of es) { const id = +e.target.dataset.id; if (e.isIntersecting) visible.add(id); else visible.delete(id); } });
+function observeScopes() { io.disconnect(); visible.clear(); rack.querySelectorAll('.mod').forEach((el) => io.observe(el)); }
+
+// ---------- the loop ----------
+let last = performance.now(), clock = 0, fpsN = 0, fpsT = 0, fps = 0, roT = 0, thT = 0, trT = 0;
+function stepFor(id) {
+  const m = K.mod(patch, id), d = D[m.type], e = rt.eff[id] || m.p;
+  const P = new Float32Array(12); d.params.forEach((pd, k) => { if (k < 12) P[k] = e[pd.id]; });
+  const ins = [null, null, null, null]; let k = 0;
+  for (const port of d.ins) { if (port.t !== 'img') continue; const c = K.cableInto(patch, id, port.id); ins[k++] = c ? { id: c.from[0], back: comp.back.has(c) } : null; }
+  const s = rt.state[id] || (rt.state[id] = {}), flags = {};
+  let which = 0;
+  if (m.type === 'src') {
+    const g = K.gateIn(patch, rt, m, 'hold'); flags.hold = !!s.latch || (g != null && g > .5);
+    which = K.choiceIndex(d.params[0], e.which); if (!E.slots[which].el) { const f = E.slots.findIndex((x) => x.el); if (f >= 0) which = f; }
+  }
+  if (d.flow) { const g = K.gateIn(patch, rt, m, 'rf'), edge = g != null && g > .5 && !(s.lg > .5); s.lg = g;
+    const auto = e.auto > .02 && clock - (s.lastRf || 0) > .4 + (1 - e.auto) * 8;
+    flags.refresh = edge || !!s.btn || auto; if (flags.refresh) { s.lastRf = clock; s.btn = false; } }
+  if (d.rd) { const g = K.gateIn(patch, rt, m, 'rs'), edge = g != null && g > .5 && !(s.lg > .5); s.lg = g; flags.reset = edge || !!s.btn; s.btn = false; }
+  return { id, type: m.type, def: d, P, ins, prev: comp.prevNeeded.has(id), flags, seed: m.seed, which, started: !!s.started };
+}
+function tick(now, dtFixed) {
+  // never negative: the clock a caller passes in can be behind the one used last
+  const dt = dtFixed ?? clamp((now - last) / 1000, 0, .1); last = Math.max(last, now);
+  if (S.playing) clock += dt;
+  for (let i = 0; i < 3; i++) { const s = E.slots[i]; if (s.el && s.el._poll && !s.el.paused) s.fresh = true; }
+  K.runControls(patch, rt, S.playing ? dt : 0);
+  const any = E.slots.some((s) => s.el);
+  if (any && (S.playing || dirty)) {
+    if (!comp) comp = K.compile(patch, S.cue);
+    const steps = comp.order.map(stepFor);
+    const outMod = patch.mods.find((m) => m.type === 'out');
+    const follows = patch.mods.filter((m) => m.type === 'follow').map((m) => { const c = K.cableInto(patch, m.id, 'img'); return c ? { id: m.id, src: c.from[0] } : null; }).filter(Boolean);
+    const wantThumbs = now - thT > 250; if (wantThumbs) thT = now;
+    const res = E.render({ time: clock, steps, all: patch.mods.map((m) => m.id), show: S.cue != null && K.mod(patch, S.cue) ? S.cue : outMod ? outMod.id : null, follows,
+      thumbs: wantThumbs ? comp.order.filter((id) => visible.has(id)) : [], tw: 120 });
+    for (const st of steps) (rt.state[st.id] || (rt.state[st.id] = {})).started = true;
+    for (const id in res.follows) { const px = res.follows[id], s = rt.state[id] || (rt.state[id] = {}), m = K.mod(patch, +id), zone = Math.round((rt.eff[id] || m.p).zone * 5);
+      const inZone = (x, y) => zone === 0 || (zone === 1 && x > 0 && x < 3 && y > 0 && y < 3) || (zone === 2 && y >= 2) || (zone === 3 && y < 2) || (zone === 4 && x < 2) || (zone === 5 && x >= 2);
+      let l = 0, mo = 0, n = 0; for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { if (!inZone(x, y)) continue; const o = (y * 4 + x) * 4, v = (.2126 * px[o] + .7152 * px[o + 1] + .0722 * px[o + 2]) / 255; l += v; if (s.prevPx) mo += Math.abs(v - s.prevPx[y * 4 + x]); n++; }
+      s.prevPx = Array.from({ length: 16 }, (_, k) => (.2126 * px[k * 4] + .7152 * px[k * 4 + 1] + .0722 * px[k * 4 + 2]) / 255);
+      s.read = { lum: l / Math.max(1, n), motion: mo / Math.max(1, n) }; }
+    for (const id in res.thumbs) { const r = refs.get(+id); if (!r || !r.scope) continue; const t = res.thumbs[id]; if (r.scope.width !== t.w || r.scope.height !== t.h) { r.scope.width = t.w; r.scope.height = t.h; } r.scope.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(t.px.buffer), t.w, t.h), 0, 0); }
+    dirty = false;
+  }
+  // traces, modulation needles, the sequencer's current step
+  rt.hist = rt.hist || {};
+  for (const m of patch.mods) {
+    const d = D[m.type]; if (d.cat !== 'ctl') continue;
+    const o = rt.out[m.id] || {}, hs = rt.hist[m.id] || (rt.hist[m.id] = d.outs.map(() => new Float32Array(120)));
+    d.outs.forEach((p, k) => { hs[k].copyWithin(0, 1); hs[k][119] = o[p.id] ?? 0; });
+  }
+  if (now - trT > 50) {
+    trT = now;
+    for (const m of patch.mods) {
+      const r = refs.get(m.id), d = D[m.type]; if (!r || !visible.has(m.id)) continue;
+      if (r.trace) { const g = r.trace.getContext('2d'), W = r.trace.width, Ht = r.trace.height, hs = rt.hist[m.id]; g.fillStyle = '#1d1c19'; g.fillRect(0, 0, W, Ht);
+        hs.forEach((a, k) => { g.strokeStyle = ['#f2b13a', '#7fc6e8', '#e87fb5'][k % 3]; g.lineWidth = 1.5; g.beginPath(); for (let i = 0; i < 120; i++) { const x = i / 119 * W, y = Ht - 2 - a[i] * (Ht - 4); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }); }
+      if (m.type === 'seq' && r.steps.length) { const st = (rt.out[m.id] || {}).step; r.steps.forEach((el, k) => el.classList.toggle('now', k === st)); }
+      for (const pid in r.dials) { const dd = r.dials[pid]; if (dd.dial.classList.contains('cvon')) dd.dial.style.setProperty('--e', ((rt.eff[m.id] || m.p)[pid] ?? 0).toFixed(3)); }
+      if (r.pad && Math.round(m.p.latch) === 0 && !(rt.state[m.id] || {}).gate) r.pad.classList.remove('down');
+    }
+  }
+  fpsN++; fpsT += dt; if (fpsT > .5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
+  if (now - roT > 300) {
+    roT = now; const [W, H] = E.size, c = comp || K.compile(patch, S.cue);
+    $('readout').textContent = `${W}×${H} · 部品 ${patch.mods.length} · 線 ${patch.cables.length} · 帰還 ${c.back.size} · ${fps.toFixed(0)} fps${E.half ? '' : ' · 浮動小数の描画なし（増殖が粗くなります）'}`;
+    if (rec) { const s = Math.floor((now - recStart) / 1000); $('recTime').textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }
+  }
+}
+function loop(now) { try { tick(now); } catch (e) { console.error(e); } requestAnimationFrame(loop); }
+
+cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); msg('描画が止まりました（GPU の都合）。ページを読み込み直してください。', true); });
+buildSlots(); buildPalette(); buildRack(); applySize(); refresh();
+if (mime === null) $('rec').title = 'このブラウザは録画に対応していません';
+requestAnimationFrame(loop);
+
+// handle for the offline tests (tools/test.js)
+window.__kairo = { K, E, S, get rt() { return rt; }, get patch() { return patch; }, loadPatch, bump, cue, tick: (dt) => tick(performance.now(), dt), setPlaying, get clock() { return clock; } };
+})();
+
+</script>

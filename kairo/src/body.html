@@ -1,0 +1,62 @@
+<div class="app">
+  <header class="top">
+    <h1><span class="ttl">回路</span><span class="nm">KAIRO</span></h1>
+    <p>写真や動画を、音の回路のように通す画像の楽器です。遅延・櫛形フィルタ・粒・ビットクラッシュ・折り返し・リング変調・ボコーダー・データモッシュ・反応拡散などの部品をケーブルでつなぎます。つなぐ順番と帰還（出力を前に戻す配線）で、出てくるものが変わります。</p>
+  </header>
+
+  <main class="main">
+    <section class="mon" aria-label="画面">
+      <div class="stage" id="stage">
+        <canvas id="cv" width="720" height="540"></canvas>
+        <div class="empty" id="empty">
+          <b>素材を入れる</b>
+          <p>写真か動画を A に入れると、回路を通った絵がここに出ます。B と C も使えます。ここへドロップしても入ります。</p>
+          <div class="row"><button class="btn primary" type="button" data-pick="0">A を入れる</button><button class="btn" type="button" data-pick="1">B を入れる</button></div>
+        </div>
+        <div class="cueTag" id="cueTag" hidden></div>
+        <div class="recBadge" id="recBadge" hidden><i></i><span id="recTime">00:00</span></div>
+      </div>
+      <div class="transport">
+        <button class="btn" type="button" id="play" aria-pressed="true">一時停止</button>
+        <button class="btn dice" type="button" id="rollPatch" title="配線の型から選び直して、新しい回路を作る"><span class="die" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>回路を振る</button>
+        <button class="btn" type="button" id="rollKnobs" title="配線はそのままで、つまみだけ振る">つまみを振る</button>
+        <span class="grow"></span>
+        <button class="btn" type="button" id="still">静止画</button>
+        <button class="btn rec" type="button" id="rec" aria-pressed="false"><span class="dot"></span><span id="recLabel">録画</span></button>
+      </div>
+      <div class="msgRow"><p class="msg" id="msg" role="status"></p><button class="btn small" type="button" id="undo" hidden>元に戻す</button></div>
+      <p class="readout" id="readout"></p>
+    </section>
+
+    <section class="bench" aria-label="回路">
+      <div class="srcRow">
+        <div class="slots" id="slots"></div>
+        <div class="outSet">
+          <label>縦横 <select id="aspect"><option value="a">素材</option><option value="1:1">1:1</option><option value="4:5">4:5</option><option value="9:16">9:16</option><option value="16:9">16:9</option></select></label>
+          <label>長辺 <select id="res"><option value="540">540</option><option value="720">720</option><option value="1080">1080</option></select></label>
+        </div>
+      </div>
+      <div class="patchBar">
+        <span class="lab">回路の例</span>
+        <div class="presets" id="presets"></div>
+        <span class="grow"></span>
+        <button class="btn small" type="button" id="addBtn" aria-expanded="false">＋ 部品を足す</button>
+        <button class="btn small" type="button" id="clearBtn">全部外す</button>
+      </div>
+      <div class="palette" id="palette" hidden></div>
+      <p class="hint" id="patchHint">端子を一つ押してから、つなぎたい端子を押すと線がつながります。つながった入力端子を押すと外れます。□ は画像、○ は制御の信号です。</p>
+      <div class="rackWrap" id="rackWrap">
+        <div class="rack" id="rack"></div>
+        <svg class="cables" id="cables" aria-hidden="true"></svg>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>つまみは上下にドラッグ、ダブルクリックで初期値。制御の線がつながったつまみには、揺れている今の値が細い針で出ます。</span>
+    <span>帰還ループは一こま遅れで回ります。録画は MP4（使えないブラウザでは WebM）、毎秒 30 こま。</span>
+  </footer>
+  <input type="file" id="file0" accept="image/*,video/*" hidden>
+  <input type="file" id="file1" accept="image/*,video/*" hidden>
+  <input type="file" id="file2" accept="image/*,video/*" hidden>
+</div>
