@@ -1,0 +1,937 @@
+<title>打込 Uchikomi</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Antique+B1&family=Murecho:wght@400;500;700&family=DM+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a print room. The sheet sits on a pale bench at the left (on top,
+   sticky, on phones); the pads, the step pattern and the editor for the
+   chosen pad are on the right. Pads are coloured with printing ink names.
+   Deliberately single-theme and light: the work is a sheet of paper on a
+   table, and the inks only read against that ground. */
+:root{
+  --bench:#e6e0d2; --panel:#f3efe6; --well:#d9d2c2; --ink:#1f1d1a; --dim:#5e584e; --faint:#8b8478; --line:rgba(31,29,26,.15);
+  --shu:#c8442f; --rec:#c8442f;
+  --f-disp:"Shippori Antique B1","Hiragino Mincho ProN","Yu Mincho",serif;
+  --f-body:"Murecho","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+  --f-mono:"DM Mono",ui-monospace,Menlo,monospace;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--bench);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.55;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:.4}
+:focus-visible{outline:2px solid var(--shu);outline-offset:2px}
+.app{max-width:1560px;margin:0 auto;padding-left:max(16px, env(safe-area-inset-left,0px));padding-right:max(16px, env(safe-area-inset-right,0px));padding-block:16px 40px;display:flex;flex-direction:column;gap:14px}
+.top{display:flex;align-items:flex-end;gap:8px 22px;flex-wrap:wrap}
+.top h1{margin:0;display:flex;align-items:baseline;gap:10px;line-height:1}
+.top .ttl{font-family:var(--f-disp);font-weight:400;font-size:clamp(40px,6vw,60px);letter-spacing:.06em}
+.top .nm{font-family:var(--f-mono);font-size:11.5px;letter-spacing:.38em;color:var(--dim)}
+.top p{margin:0;color:var(--dim);max-width:70ch;min-width:0;flex:1 1 320px;text-wrap:pretty;font-size:13.5px}
+
+.main{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:20px;align-items:start}
+@media (max-width:1000px){.main{grid-template-columns:minmax(0,1fr)}}
+.mon{display:flex;flex-direction:column;gap:8px;min-width:0;--maxh:calc(100vh - 220px)}
+@media (min-width:1001px) and (min-height:640px){.mon{position:sticky;top:calc(env(safe-area-inset-top,0px) + 10px)}}
+@media (max-width:1000px){
+  .mon{position:sticky;top:env(safe-area-inset-top,0px);z-index:6;background:var(--bench);padding-block:6px;margin-top:-6px;border-bottom:1px solid var(--line);--maxh:36vh}
+  body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bench)}
+  .mon .hint{display:none}
+}
+.stage{position:relative;display:flex;justify-content:center;align-items:center;min-height:180px}
+#cv{display:block;max-width:100%;width:min(100%, calc(var(--maxh) * var(--asp,1.333)));height:auto;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.18),0 8px 22px rgba(60,48,30,.18);touch-action:none;cursor:crosshair}
+.stage:not(.loaded) #cv{visibility:hidden}
+.marks{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.marks i{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:2px solid var(--c);animation:mark .7s ease-out forwards}
+@keyframes mark{from{transform:scale(.4);opacity:1}to{transform:scale(1.6);opacity:0}}
+@media (prefers-reduced-motion:reduce){.marks i{animation-duration:.01s}}
+.empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px;text-align:center;color:var(--dim);background:var(--panel);border:1px dashed var(--faint)}
+.empty b{font-family:var(--f-disp);font-weight:400;font-size:clamp(22px,3vw,30px);color:var(--ink)}
+.empty p{margin:0;max-width:44ch;text-wrap:pretty;font-size:13px}
+.stage.on .empty,.stage.on #cv{outline:2px dashed var(--shu);outline-offset:4px}
+.recBadge{position:absolute;top:8px;left:8px;font-family:var(--f-mono);font-size:12px;color:#fff;background:rgba(0,0,0,.6);padding:3px 9px;border-radius:3px;display:flex;align-items:center;gap:7px}
+.recBadge i{width:8px;height:8px;border-radius:50%;background:#ff5a47;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.2}}
+.transport{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.grow{flex:1}
+.tempo{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--dim);white-space:nowrap}
+.tempo input{width:110px}
+.tempo output{font-family:var(--f-mono);font-size:12px;color:var(--ink);min-width:2.4em}
+.msg{margin:0;font-size:12.5px;color:var(--dim);min-height:1.3em;text-wrap:pretty}
+.msg.err{color:#a3271a}
+.hint{margin:0;font-size:12px;color:var(--faint)}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px 12px;border-radius:4px;border:1px solid rgba(31,29,26,.25);background:var(--panel);font-size:13px;line-height:1.25;white-space:nowrap}
+.btn:hover:not(:disabled){border-color:var(--ink)}
+.btn.ink{background:var(--ink);color:var(--panel);border-color:transparent}
+.btn.small{padding:3px 8px;font-size:12px}
+.btn.play[aria-pressed="true"]{background:var(--shu);color:#fff;border-color:transparent}
+.btn.play .tri{width:0;height:0;border-left:9px solid currentColor;border-top:5.5px solid transparent;border-bottom:5.5px solid transparent}
+.btn.play[aria-pressed="true"] .tri{width:9px;height:9px;border:0;background:currentColor}
+.btn.rec .dot{width:9px;height:9px;border-radius:50%;background:var(--rec)}
+.btn.rec[aria-pressed="true"]{background:var(--rec);color:#fff;border-color:transparent}
+.btn.rec[aria-pressed="true"] .dot{background:#fff}
+.die{display:inline-grid;grid-template-columns:repeat(3,3px);grid-template-rows:repeat(3,3px);gap:1.5px;padding:2px;border:1.5px solid currentColor;border-radius:3px}
+.die i{width:3px;height:3px;border-radius:50%;background:currentColor}
+.die i:nth-child(1){grid-area:1/1}.die i:nth-child(2){grid-area:1/3}.die i:nth-child(3){grid-area:2/2}.die i:nth-child(4){grid-area:3/1}.die i:nth-child(5){grid-area:3/3}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center}
+
+.desk{display:flex;flex-direction:column;gap:12px;min-width:0}
+.srcRow{display:flex;gap:12px;flex-wrap:wrap;align-items:stretch}
+.slots{display:grid;grid-template-columns:repeat(3,minmax(0,90px));gap:8px}
+.slot{display:flex;flex-direction:column;gap:3px;min-width:0}
+.drop{position:relative;aspect-ratio:4/3;width:100%;border-radius:3px;border:1px dashed var(--faint);background:var(--panel);overflow:hidden;display:flex;align-items:center;justify-content:center;padding:0;color:var(--faint);font-size:11px}
+.drop.full{border-style:solid;border-color:var(--dim)}
+.drop.on{border:2px solid var(--shu)}
+.drop img,.drop video,.drop canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.drop .ltr{position:absolute;left:5px;top:2px;z-index:1;font-family:var(--f-mono);font-weight:500;font-size:13px;color:#fff;text-shadow:0 1px 3px #000}
+.slot .meta{display:flex;gap:4px;font-size:10.5px;color:var(--faint);min-width:0}
+.slot .meta span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--f-mono)}
+.slot .x{border:0;background:none;color:var(--faint);padding:0;font-size:10.5px;text-decoration:underline}
+.sheetSet{display:flex;flex-direction:column;gap:5px;justify-content:center;font-size:12px;color:var(--dim)}
+.sheetSet select{background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:2px 4px;margin-left:4px}
+
+.pads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.pad{--c:#555;position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:2px;min-height:74px;padding:8px 9px;border-radius:6px;border:0;background:var(--c);color:#fff;text-align:left;box-shadow:0 2px 0 rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.18);touch-action:manipulation}
+.pad b{font-family:var(--f-disp);font-weight:400;font-size:19px;line-height:1}
+.pad span{font-size:12px;line-height:1.3;opacity:.92}
+.pad small{font-size:10.5px;opacity:.75;font-family:var(--f-mono)}
+.pad[aria-pressed="true"]{outline:3px solid var(--ink);outline-offset:2px}
+.pad.hit{animation:hit .18s ease-out}
+@keyframes hit{from{transform:translateY(2px);filter:brightness(1.35)}to{transform:none;filter:none}}
+@media (prefers-reduced-motion:reduce){.pad.hit{animation:none}}
+.diceRow{display:flex;gap:6px;flex-wrap:wrap}
+
+.seqWrap{overflow-x:auto;padding-bottom:2px}
+.seq{display:grid;grid-template-columns:auto repeat(16,minmax(17px,1fr)) auto;gap:3px;align-items:center;min-width:420px}
+.seq .rh{display:flex;align-items:center;gap:5px;font-size:12px;padding-right:4px;white-space:nowrap}
+.seq .rh i{width:10px;height:10px;border-radius:2px;background:var(--c)}
+.seq button.cell{aspect-ratio:1;min-height:17px;border-radius:3px;border:1px solid var(--line);background:var(--panel);padding:0}
+.seq button.cell.beat{background:var(--well)}
+.seq button.cell[aria-pressed="true"]{background:var(--c);border-color:transparent}
+.seq button.cell.now{box-shadow:0 0 0 2px var(--ink)}
+.seq .rc{display:flex;gap:2px;padding-left:4px}
+.seq .rc button{border:1px solid var(--line);background:var(--panel);border-radius:3px;font-size:11px;padding:1px 5px;font-family:var(--f-mono)}
+
+.editor{background:var(--panel);border:1px solid var(--line);border-top:5px solid var(--c,#555);border-radius:5px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.editor .eh{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.editor .eh h2{margin:0;font-family:var(--f-disp);font-weight:400;font-size:20px}
+.editor .eh .grow{flex:1}
+.chain{display:flex;flex-direction:column;gap:8px}
+.step{border:1px solid var(--line);border-radius:4px;padding:8px;display:flex;flex-direction:column;gap:6px;background:#fbf9f4}
+.step .sh{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.step .sh b{font-family:var(--f-disp);font-weight:400;font-size:16px}
+.step .sh em{font-style:normal;font-family:var(--f-mono);font-size:11px;color:var(--faint)}
+.step .sh .grow{flex:1}
+.step .sh button{border:1px solid var(--line);background:var(--panel);border-radius:3px;font-size:11.5px;padding:1px 6px}
+.step p{margin:0;font-size:11.5px;color:var(--dim)}
+.addOp{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--dim)}
+.addOp select,.step select{background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:2px 4px;font-size:12px}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button{padding:3px 8px;border-radius:3px;border:1px solid var(--line);background:var(--panel);font-size:12px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--panel);border-color:transparent}
+.fld{display:grid;grid-template-columns:6.5em minmax(0,1fr);gap:8px;align-items:center}
+.fld > span{font-size:12px;color:var(--dim)}
+.params{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 14px}
+.params .fld{grid-column:1/-1}
+.sl{display:flex;flex-direction:column;gap:1px;min-width:0}
+.sl label{display:flex;justify-content:space-between;gap:6px;font-size:11.5px;color:var(--dim)}
+.sl output{font-family:var(--f-mono);font-size:11px;color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--ink)}
+footer{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:11.5px;color:var(--faint)}
+
+</style>
+<div class="app">
+  <header class="top">
+    <h1><span class="ttl">打込</span><span class="nm">UCHIKOMI</span></h1>
+    <p>紙に、処理を一回ずつ打ち込む道具です。パッドを押すか、紙に触れる・なぞると、その場所だけが破れ、引きずられ、刻まれ、焼き付けられます。打たなければ紙は止まったまま。ステップシーケンサーで鳴らすと、リズムに合わせて少しずつ紙が変わります。</p>
+  </header>
+
+  <main class="main">
+    <section class="mon" aria-label="紙">
+      <div class="stage" id="stage">
+        <canvas id="cv" width="1080" height="810"></canvas>
+        <div class="marks" id="marks" aria-hidden="true"></div>
+        <div class="empty" id="empty">
+          <b>素材を入れる</b>
+          <p>写真か動画を A に入れると、それが紙になり、パターンが一小節ぶん打ち込まれます。B と C は貼る・抜く・焼くの素材になります。ここへドロップしても入ります。</p>
+          <div class="row"><button class="btn ink" type="button" data-pick="0">A を入れる</button><button class="btn" type="button" data-pick="1">B を入れる</button></div>
+        </div>
+        <div class="recBadge" id="recBadge" hidden><i></i><span id="recTime">00:00</span></div>
+      </div>
+      <div class="transport">
+        <button class="btn play" type="button" id="play" aria-pressed="false"><span class="tri" aria-hidden="true"></span><span id="playLabel">打ち込む</span></button>
+        <label class="tempo">テンポ <input type="range" id="tempo" min="40" max="220" value="96"><output id="tempoOut">96</output></label>
+        <button class="btn" type="button" id="undo">元に戻す</button>
+        <button class="btn" type="button" id="fresh">新しい紙</button>
+        <span class="grow"></span>
+        <button class="btn" type="button" id="still">静止画</button>
+        <button class="btn rec" type="button" id="rec" aria-pressed="false"><span class="dot"></span><span id="recLabel">録画</span></button>
+      </div>
+      <p class="msg" id="msg" role="status"></p>
+      <p class="hint">選んでいるパッドで、紙を押すとそこに一打、なぞると線に沿って続けて打ちます。</p>
+    </section>
+
+    <section class="desk" aria-label="パッドとパターン">
+      <div class="srcRow">
+        <div class="slots" id="slots"></div>
+        <div class="sheetSet">
+          <label>紙 <select id="start"><option value="a">A</option><option value="b">B</option><option value="c">C</option><option value="paper">白紙</option><option value="black">黒</option></select></label>
+          <label>下地 <select id="under"><option value="paper">紙</option><option value="black">黒</option><option value="a">A</option><option value="b">B</option><option value="c">C</option></select></label>
+          <label>長辺 <select id="res"><option value="720">720</option><option value="1080">1080</option><option value="1600">1600</option></select></label>
+        </div>
+      </div>
+      <div class="pads" id="pads" role="group" aria-label="パッド"></div>
+      <div class="diceRow">
+        <button class="btn" type="button" id="rollPads"><span class="die" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>パッドを振る</button>
+        <button class="btn" type="button" id="rollPattern"><span class="die" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>パターンを振る</button>
+        <button class="btn" type="button" id="bar">一小節だけ打つ</button>
+      </div>
+      <div class="seqWrap"><div class="seq" id="seq" role="grid" aria-label="ステップシーケンサー"></div></div>
+      <div class="editor" id="editor"></div>
+    </section>
+  </main>
+  <footer>
+    <span>打つたびに一つ前の紙を覚えています（14 回ぶん）。紙の外は鏡に映さず、端で止めています。</span>
+    <span>録画は MP4（使えないブラウザでは WebM）。</span>
+  </footer>
+  <input type="file" id="file0" accept="image/*,video/*" hidden>
+  <input type="file" id="file1" accept="image/*,video/*" hidden>
+  <input type="file" id="file2" accept="image/*,video/*" hidden>
+</div>
+
+<script>
+// Uchikomi engine: one persistent sheet, changed only where it is hit.
+//
+// Each operation is a single pass that leaves the sheet untouched outside a
+// local, ragged region. Edges clamp: nothing outside the page is ever
+// mirrored back in. Snapshots before each hit make undo exact.
+
+function UchiEngine(cv) {
+  const gl = cv.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true, premultipliedAlpha: false });
+  if (!gl) return null;
+
+  const VS = `#version 300 es
+in vec2 aPos; out vec2 vUv;
+void main(){ vUv = aPos*.5+.5; gl_Position = vec4(aPos,0.,1.); }`;
+  const COMMON = `
+float lum(vec3 c){ return dot(c, vec3(.2126,.7152,.0722)); }
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+  return mix(mix(hash12(i),hash12(i+vec2(1,0)),f.x), mix(hash12(i+vec2(0,1)),hash12(i+vec2(1,1)),f.x), f.y); }
+float fbm(vec2 p){ float s = 0., a = .5; for (int i=0;i<4;i++) { s += a*vnoise(p); p = p*2.03+17.1; a *= .5; } return s/.9375; }
+mat2 rot(float a){ return mat2(cos(a),sin(a),-sin(a),cos(a)); }`;
+
+  // a blank sheet: paper with a little fibre, black, or a source
+  const FS_SHEET = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform int uKind; uniform vec3 uPaper; uniform sampler2D uSrc; uniform vec4 uXF; uniform float uLod; uniform vec2 uRes;
+${COMMON}
+void main(){
+  if (uKind==1) { o = vec4(vec3(.035),1.); return; }
+  if (uKind==2) { o = vec4(textureLod(uSrc, vUv*uXF.xy+uXF.zw, uLod).rgb,1.); return; }
+  vec2 p = vUv*uRes;
+  float f = fbm(p*vec2(.02,.08))*.5 + vnoise(p*.7)*.5;
+  o = vec4(uPaper*(.965+.05*f),1.);
+}`;
+
+  const FS_OP = `#version 300 es
+precision highp float; precision highp int;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uSheet, uSrc, uUnder;
+uniform vec2 uRes; uniform float uAsp;
+uniform vec2 uC; uniform float uTh; uniform vec2 uHalf; uniform int uShape, uOp, uUnderKind, uSrcPlace;
+uniform float uK, uSeed, uSrcS, uSrcAsp, uSrcLod; uniform vec4 uP; uniform vec2 uSrcC;
+uniform vec4 uXF, uXU; uniform vec3 uPaper;
+${COMMON}
+vec2 toQ(vec2 uv){ return rot(-uTh)*((uv-uC)*vec2(uAsp,1.)); }
+vec2 toUv(vec2 q){ return uC+(rot(uTh)*q)*vec2(1./uAsp,1.); }
+vec3 S(vec2 uv){ return textureLod(uSheet, uv, 0.).rgb; }
+float sdBox(vec2 p, vec2 b){ vec2 d = abs(p)-b; return length(max(d,0.))+min(max(d.x,d.y),0.); }
+// the region of a hit: ragged, never a clean circle
+float maskAt(vec2 q){
+  vec2 n = q/uHalf; float px = 1.5/uRes.y;
+  if (uShape==1) { float r = length(n)+(fbm(n*2.1+uSeed*7.)-.5)*.6; return 1.-smoothstep(.78,1.,r); }
+  if (uShape==3) { float w = uHalf.y*(1.-pow(clamp(abs(n.x),0.,1.),1.6))*(.75+.5*vnoise(vec2(q.x*30.,uSeed)));
+    float d = max(abs(q.y)-w, abs(q.x)-uHalf.x) + (vnoise(q*260.+uSeed)-.5)*px*3.; return 1.-smoothstep(-px, px, d); }
+  float rough = uShape==2 ? .35 : 1.;
+  float d = sdBox(q, uHalf) + (fbm(q*55.+uSeed*9.)-.5)*.03*rough + (vnoise(q*420.+uSeed)-.5)*.004;
+  return 1.-smoothstep(-px, px, d);
+}
+vec3 under(vec2 uv){
+  if (uUnderKind==1) return vec3(.035);
+  if (uUnderKind==2) return textureLod(uUnder, uv*uXU.xy+uXU.zw, 0.).rgb;
+  return uPaper*(.95+.06*vnoise(uv*uRes*.6));
+}
+vec3 srcAt(vec2 uv, vec2 q){
+  if (uSrcPlace==1) return textureLod(uSrc, uv*uXF.xy+uXF.zw, uSrcLod).rgb;
+  return textureLod(uSrc, uSrcC + q*vec2(1./uSrcAsp,1.)*uSrcS, uSrcLod).rgb;
+}
+void main(){
+  vec2 uv = vUv; vec3 base = S(uv), col = base;
+  vec2 q = toQ(uv);
+  if (abs(q.x) > uHalf.x*1.5+.06 || abs(q.y) > uHalf.y*1.5+.06) { o = vec4(base,1.); return; }
+  float m = maskAt(q);
+  vec2 sh = vec2(.006,-.009);
+  if (uOp==0) {                       // stamp a cut piece, with its shadow
+    float ms = maskAt(toQ(uv - sh*vec2(1./uAsp,1.)*(.4+uP.x)));
+    col *= 1.-ms*(1.-m)*uP.x*.5;
+    col = mix(col, srcAt(uv,q), m*uK);
+  } else if (uOp==1) {                // tear and slide
+    float t = (fbm(vec2(q.x*7.+uSeed*3.,uSeed))-.5)*uHalf.y*.6;
+    vec2 shift = vec2((uP.x-.5)*uHalf.x*.9, uP.y*uHalf.y*.6);
+    if (m>0.) {
+      if (q.y > t) {
+        vec2 qs = q-shift; float ts = (fbm(vec2(qs.x*7.+uSeed*3.,uSeed))-.5)*uHalf.y*.6;
+        float e = qs.y-ts;
+        col = e>0. ? S(toUv(qs)) : under(uv);
+        float fib = e>0. ? 1.-smoothstep(0., .003+.007*vnoise(vec2(qs.x*240.,uSeed)), e) : 0.;
+        col = mix(col, uPaper*1.03, fib*.9);
+        float sd = smoothstep(.0,.012,-e)*(1.-smoothstep(.012,.03,-e));
+        col *= 1.-sd*.25;
+      } else { float e = t-q.y; col = mix(col, uPaper, (1.-smoothstep(0., .002+.004*vnoise(vec2(q.x*260.,uSeed+3.)), e))*.7); }
+      col = mix(base, col, m);
+    }
+  } else if (uOp==2) {                // drag along the direction
+    vec2 n = q/uHalf; float f = exp(-dot(n,n)*1.6)*smoothstep(0.,.3,m+.3*exp(-dot(n,n)*3.));
+    vec2 dir = rot(uTh)*vec2(1.,0.)*vec2(1./uAsp,1.);
+    float reach = uHalf.x*(.4+uP.x*1.6)*uK;
+    vec3 acc = vec3(0.); float w = 0.;
+    for (int i=0;i<10;i++) { float s = float(i)/9., ww = mix(1., exp(-s*3.), uP.y); acc += S(uv-dir*reach*f*(.25+.75*s))*ww; w += ww; }
+    col = mix(base, acc/w, clamp(f*2.,0.,1.));
+  } else if (uOp==3) {                // scrape rows
+    float rowH = mix(1.5,16.,uP.x)/uRes.y, row = floor(q.y/rowH);
+    float h1 = hash12(vec2(row,uSeed)), x0 = (hash12(vec2(row,uSeed+7.))*1.6-.9)*uHalf.x;
+    if (m>0. && h1<uP.y && q.x>x0) col = mix(base, S(toUv(vec2(x0,(row+.5)*rowH))), m*uK);
+  } else if (uOp==4) {                // stutter: one slice, repeated
+    float w = mix(.015,.35,uP.x)*uHalf.x*2., x0 = -uHalf.x*(.9-.5*hash12(vec2(uSeed,1.)));
+    if (m>0. && q.x>x0) { float k = floor((q.x-x0)/w), xs = x0+mod(q.x-x0,w);
+      vec3 rc = S(toUv(vec2(xs, q.y-k*uP.z*.004*sign(hash12(vec2(uSeed,4.))-.5))));
+      col = mix(base, rc, m*uK*pow(1.-uP.y*.6, k)); }
+  } else if (uOp==5) {                // stretch from a point on
+    float x0 = (hash12(vec2(uSeed,2.))-.65)*uHalf.x, s = 1.+uP.x*uP.x*12.;
+    if (m>0. && q.x>x0) col = mix(base, S(toUv(vec2(x0+(q.x-x0)/s, q.y))), m*uK);
+  } else if (uOp==6) {                // burn a piece in
+    vec3 sc = srcAt(uv,q); int bm = int(uP.x*3.+.5);
+    vec3 b = bm==0 ? 1.-(1.-base)*(1.-sc) : bm==1 ? base*sc*1.15 : bm==2 ? abs(base-sc) : max(base,sc);
+    col = mix(base, b, m*uK);
+  } else if (uOp==7) {                // crush into tilted cells
+    float cs = mix(3.,44.,uP.x*uP.x)/uRes.y; vec2 cell = (floor(q/cs)+.5)*cs;
+    vec3 c = S(toUv(cell)); float lv = mix(12.,2.,uP.y); c = floor(c*lv+.5)/lv;
+    col = mix(base, c, m*uK);
+  } else if (uOp==8) {                // punch a hole: the source shows through in place
+    float ms = maskAt(toQ(uv + sh*vec2(1./uAsp,1.)*.8));
+    vec3 hole = srcAt(uv,q)*(1.-(1.-ms)*uP.x*.45);
+    col = mix(base, hole, m);
+  } else if (uOp==9) {                // bleed like wet paper
+    vec2 j = (vec2(fbm(q*24.+uSeed), fbm(q*24.+uSeed+5.))-.5)*.02*(.3+uP.x);
+    vec3 bl = textureLod(uSheet, uv+j, 1.+uP.x*3.5).rgb;
+    vec2 n = q/uHalf; float r = length(n)+(fbm(n*2.1+uSeed*7.)-.5)*.6;
+    float soft = 1.-smoothstep(.55,1.,r), rim = smoothstep(.6,.88,r)*(1.-smoothstep(.88,1.02,r));
+    col = mix(base, bl, soft*uK);
+    col *= 1.-rim*uP.y*.35*uK;
+  } else if (uOp==10) {               // crumple
+    float fr = mix(10.,46.,uP.x), e = .003;
+    vec2 p = q*fr+uSeed;
+    float n0 = 1.-abs(2.*fbm(p)-1.), nx = 1.-abs(2.*fbm(p+vec2(e*fr,0.))-1.), ny = 1.-abs(2.*fbm(p+vec2(0.,e*fr))-1.);
+    vec2 g = vec2(nx-n0, ny-n0)/(e*fr);
+    vec3 nm = normalize(vec3(-g*.35*uP.y*2., 1.));
+    float shade = dot(nm, normalize(vec3(-.55,.55,.65)));
+    vec3 c = S(toUv(q+g*.004*uP.y))*(.62+.55*shade);
+    col = mix(base, c, m*uK);
+  } else if (uOp==11) {               // erase down to the paper, in strokes
+    float streak = vnoise(vec2(q.x*6.+uSeed, q.y*140./(.2+uHalf.y)));
+    float a = m*uK*smoothstep(.25, .75, streak*(.6+uP.x*.6)+.2);
+    col = mix(base, uPaper*(.94+.07*vnoise(uv*uRes*.5)), a);
+  } else {                            // databend: XOR with a source
+    vec3 sc = srcAt(uv,q);
+    uvec3 ia = uvec3(clamp(base,0.,1.)*255.+.5), ib = uvec3(clamp(sc,0.,1.)*255.+.5);
+    uint s = uint(uP.x*7.99); ib = ((ib<<s)|(ib>>(8u-s)))&255u;
+    col = mix(base, vec3(ia^ib)/255., m*uK);
+  }
+  o = vec4(clamp(col,0.,1.),1.);
+}`;
+
+  const FS_COPY = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uLod; uniform int uFlip;
+void main(){ vec2 u = uFlip==1 ? vec2(vUv.x,1.-vUv.y) : vUv; o = vec4(textureLod(uTex,u,uLod).rgb,1.); }`;
+
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('shader: ' + gl.getShaderInfoLog(s)); return s; }
+  function program(fs) {
+    const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.bindAttribLocation(p, 0, 'aPos'); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(p));
+    const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
+    return { p, u };
+  }
+  const PR = { sheet: program(FS_SHEET), op: program(FS_OP), copy: program(FS_COPY) };
+  let cur = null;
+  const use = (pr) => { gl.useProgram(pr.p); cur = pr; };
+  const f1 = (n, v) => { const l = cur.u[n]; if (l) gl.uniform1f(l, v); };
+  const i1 = (n, v) => { const l = cur.u[n]; if (l) gl.uniform1i(l, v); };
+  const f2 = (n, a, b) => { const l = cur.u[n]; if (l) gl.uniform2f(l, a, b); };
+  const f3 = (n, v) => { const l = cur.u[n]; if (l) gl.uniform3f(l, v[0], v[1], v[2]); };
+  const f4 = (n, v) => { const l = cur.u[n]; if (l) gl.uniform4f(l, v[0], v[1], v[2], v[3]); };
+  const bind = (unit, name, tex) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); i1(name, unit); };
+  const draw = (fb, w, h) => { gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+  function target(w, h, mip) {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texStorage2D(gl.TEXTURE_2D, mip ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, gl.RGBA8, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    return { t, fb, w, h, mip };
+  }
+  function free(r) { if (r) { gl.deleteTexture(r.t); gl.deleteFramebuffer(r.fb); } }
+  const mipmap = (r) => { gl.bindTexture(gl.TEXTURE_2D, r.t); gl.generateMipmap(gl.TEXTURE_2D); };
+  const dummy = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, dummy);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+
+  // ---------- sources (clamped at the edges, never mirrored) ----------
+  const slots = [0, 1, 2].map(() => ({ el: null, kind: null, w: 1, h: 1, tex: null, fresh: false, ready: false }));
+  function setSource(i, el, kind, w, h) {
+    const s = slots[i];
+    if (!el) { if (s.tex) gl.deleteTexture(s.tex); Object.assign(s, { el: null, kind: null, tex: null, fresh: false, ready: false }); return; }
+    if (!s.tex) { s.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, s.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
+    Object.assign(s, { el, kind, w, h, fresh: true });
+  }
+  function upload() {
+    for (const s of slots) {
+      if (!s.el || !s.fresh) continue;
+      gl.bindTexture(gl.TEXTURE_2D, s.tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, s.el); gl.generateMipmap(gl.TEXTURE_2D); s.ready = true; } catch (e) {}
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); s.fresh = false;
+    }
+  }
+  const slotOf = (k) => slots[{ a: 0, b: 1, c: 2 }[k]];
+
+  // ---------- the sheet ----------
+  let W = 0, H = 0, A = null, B = null, tiny = null;
+  const hist = [], HMAX = 14;
+  function cover(sw, sh) { const ca = W / H, sa = sw / sh; let sx = 1, sy = 1; if (sa > ca) sx = ca / sa; else sy = sa / ca; return [sx, sy, (1 - sx) / 2, (1 - sy) / 2]; }
+  function resize(w, h) {
+    if (w === W && h === H) return false;
+    W = w; H = h; cv.width = w; cv.height = h; free(A); free(B); A = target(w, h, true); B = target(w, h, true);
+    for (const s of hist) free(s); hist.length = 0;
+    return true;
+  }
+  // kind: 'paper' | 'black' | 'a' | 'b' | 'c'
+  function blank(kind, paper) {
+    upload();
+    use(PR.sheet); f2('uRes', W, H); f3('uPaper', paper);
+    const s = slotOf(kind);
+    if (s && s.ready) { const xf = cover(s.w, s.h); i1('uKind', 2); bind(0, 'uSrc', s.tex); f4('uXF', xf); f1('uLod', Math.max(0, Math.log2(s.h * xf[1] / H))); }
+    else { i1('uKind', kind === 'black' ? 1 : 0); bind(0, 'uSrc', dummy); }
+    draw(A.fb, W, H); mipmap(A);
+  }
+  function apply(e, opts) {
+    upload();
+    use(PR.op);
+    f2('uRes', W, H); f1('uAsp', W / H); f2('uC', e.c[0], e.c[1]); f1('uTh', e.th); f2('uHalf', e.half[0], e.half[1]);
+    i1('uShape', e.shape); i1('uOp', e.op); f1('uK', e.k); f1('uSeed', e.seed); f4('uP', e.p); f3('uPaper', opts.paper);
+    bind(0, 'uSheet', A.t);
+    let src = dummy, place = 0, sa = W / H, lod = 0;
+    if (e.src === 'sheet') { src = A.t; sa = W / H; if (!e.srcC) { place = 1; f4('uXF', [1, 1, 0, 0]); } }
+    else { let s = slotOf(e.src); if (!s || !s.ready) s = slots.find((x) => x.ready); if (s && s.ready) { src = s.tex; sa = s.w / s.h; if (!e.srcC) { place = 1; const xf = cover(s.w, s.h); f4('uXF', xf); lod = Math.max(0, Math.log2(s.h * xf[1] / H)); } else lod = Math.max(0, Math.log2(s.h * (e.srcS || 1) / H)); } }
+    bind(1, 'uSrc', src); i1('uSrcPlace', place); f1('uSrcAsp', sa); f1('uSrcS', e.srcS || 1); f1('uSrcLod', lod); f2('uSrcC', ...(e.srcC || [.5, .5]));
+    const us = slotOf(opts.under);
+    if (us && us.ready) { i1('uUnderKind', 2); bind(2, 'uUnder', us.tex); f4('uXU', cover(us.w, us.h)); }
+    else { i1('uUnderKind', opts.under === 'black' ? 1 : 0); bind(2, 'uUnder', dummy); }
+    draw(B.fb, W, H); mipmap(B);
+    const t = A; A = B; B = t;
+  }
+  function snapshot() {
+    let s = hist.length >= HMAX ? hist.shift() : null;
+    if (!s || s.w !== W || s.h !== H) { free(s); s = target(W, H, false); }
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, A.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, s.fb);
+    gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    hist.push(s);
+  }
+  function undo() {
+    const s = hist.pop(); if (!s) return false;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, s.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, A.fb);
+    gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    mipmap(A); free(s); return true;
+  }
+  function show() { use(PR.copy); bind(0, 'uTex', A.t); f1('uLod', 0); i1('uFlip', 0); draw(null, W, H); }
+  // the page, small, for the rules that follow the picture (rows top to bottom)
+  function grid(w, h) {
+    if (!tiny || tiny.w !== w || tiny.h !== h) { free(tiny); tiny = target(w, h, false); }
+    use(PR.copy); bind(0, 'uTex', A.t); f1('uLod', Math.max(0, Math.log2(H / h) - .5)); i1('uFlip', 1); draw(tiny.fb, w, h);
+    const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const lum = new Float32Array(w * h); for (let i = 0; i < w * h; i++) lum[i] = (.2126 * px[i * 4] + .7152 * px[i * 4 + 1] + .0722 * px[i * 4 + 2]) / 255;
+    return { lum, w, h };
+  }
+  return { gl, slots, setSource, upload, resize, blank, apply, snapshot, undo, show, grid, get size() { return [W, H]; }, get depth() { return hist.length; } };
+}
+
+// Uchikomi pads: what a hit does, where it lands, and the rhythm that fires it.
+//
+// The sheet only changes where it is hit and stays still between hits.
+// Every operation is local and has a direction; none is centred on the
+// frame, none mirrors, none spins around a point. A pad holds a short chain
+// of operations (order matters), a cut shape, a size, and two rules: where
+// its hits land and which way they point. The rules are what keep a page of
+// hits from becoming an even scatter: a Lévy walker (mostly small steps,
+// now and then a long jump), a tape head that works across the page line by
+// line, or a hunt for the page's own bright, dark or busy places.
+// Pure logic; tools/test.js also runs it in Node.
+
+function UchiPads() {
+  const P = (id, n, d, o = {}) => Object.assign({ id, n, d }, o);
+  const OPS = [
+    { id: 'stamp', k: '貼る', src: true, desc: '素材から切り取った紙片を貼る。影が落ちる。', params: [P('shadow', '影', .5), P('zoom', '切り取りの倍率', .4), P('pick', '切り取る所', 0, { choice: ['ばらばら', '同じ所', '打つ所と同じ'] })] },
+    { id: 'tear', k: '裂く', desc: '紙を破り、破れ目の向こう側をずらす。隙間に下地が見える。', params: [P('slide', 'ずらし', .7), P('open', '開き', .35)] },
+    { id: 'drag', k: '引く', desc: '指でこすったように、向きに沿って絵を引きずる。', params: [P('reach', '届く長さ', .75), P('soft', '柔らかさ', .35)] },
+    { id: 'scrape', k: '擦る', desc: '行ごとにある点の色をつかんで、向きに沿って引き延ばす。', params: [P('row', '行の太さ', .3), P('density', '密度', .6)] },
+    { id: 'stutter', k: '刻む', desc: 'ビートリピート。細い帯を切り出して、向きに沿って何度も繰り返す。', params: [P('slice', '帯の幅', .14), P('decay', '減衰', .12), P('drift', '段ずれ', .5)] },
+    { id: 'stretch', k: '伸ばす', desc: 'タイムストレッチ。ある所から先を、向きに沿って引き伸ばす。', params: [P('amount', '伸び', .65)] },
+    { id: 'burn', k: '焼く', src: true, desc: '重ね焼き。素材の紙片を、明るい方・掛け・差などで焼き付ける。', params: [P('mode', '焼き方', 0, { choice: ['重ねる', '掛ける', '差', '明るい方'] }), P('zoom', '切り取りの倍率', .4), P('pick', '切り取る所', 0, { choice: ['ばらばら', '同じ所', '打つ所と同じ'] })] },
+    { id: 'crush', k: '砕く', desc: '紙の一部を粗い升目と少ない色数に落とす。升目は向きに沿って傾く。', params: [P('cell', '升の大きさ', .35), P('levels', '色の少なさ', .5)] },
+    { id: 'punch', k: '抜く', src: true, desc: '穴を開けて、その位置の素材をのぞかせる。', params: [P('shadow', '穴の影', .6)] },
+    { id: 'bleed', k: '滲む', desc: '水を含んだように滲ませ、縁に色が溜まる。', params: [P('spread', '広がり', .5), P('rim', '縁の溜まり', .5)] },
+    { id: 'crumple', k: '皺', desc: '紙を揉んだ皺。折れ目に光と影がつき、絵がずれる。', params: [P('fine', '細かさ', .45), P('depth', '深さ', .5)] },
+    { id: 'erase', k: '削る', desc: '消しゴムや紙やすりで、向きに沿って紙の地まで削る。', params: [P('grain', '筋の強さ', .6)] },
+    { id: 'bend', k: '化け', src: true, desc: 'データベンド。紙と素材の色を 8 ビットの数として XOR する。', params: [P('shift', '桁ずらし', 0), P('zoom', '切り取りの倍率', .4), P('pick', '切り取る所', 2, { choice: ['ばらばら', '同じ所', '打つ所と同じ'] })] },
+  ];
+  OPS.forEach((o) => o.params.forEach((p) => { if (p.choice) p.d = p.d / Math.max(1, p.choice.length - 1); }));
+  const OP = Object.fromEntries(OPS.map((o, i) => [o.id, Object.assign(o, { index: i })]));
+  const SHAPES = [['scrap', '紙片'], ['blob', '塊'], ['strip', '帯'], ['stroke', '筆']];
+  const WHERE = [['levy', 'レヴィ飛行'], ['walk', '酔歩'], ['tape', 'テープ'], ['bright', '明るい所'], ['dark', '暗い所'], ['edge', '輪郭'], ['margin', '余白'], ['fixed', '一点']];
+  const DIRS = [['fixed', '決まった向き'], ['motion', '動いた向き'], ['contour', '輪郭に沿う'], ['slope', '明暗を登る'], ['random', 'ばらばら']];
+  const SRCS = [['a', 'A'], ['b', 'B'], ['c', 'C'], ['sheet', '紙']];
+  const INKS = [['朱', '#c8442f'], ['藍', '#26476b'], ['黄土', '#b0863a'], ['緑青', '#3f8a75'], ['墨', '#2e2c29'], ['紅', '#b2304f'], ['群青', '#3a4c9e'], ['鉛', '#6b7076']];
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const idx = (list, id) => Math.max(0, list.findIndex((x) => x[0] === id));
+  const choice = (p, v) => Math.round(clamp(v, 0, 1) * (p.choice.length - 1));
+
+  function op(id, src = 'a', p = {}) { const d = OP[id]; return { id, src, p: Object.assign(Object.fromEntries(d.params.map((x) => [x.id, x.d])), p) }; }
+  function pad(k, o) {
+    return Object.assign({ name: INKS[k][0], color: INKS[k][1], ops: [], shape: 'scrap', size: .22, aspect: .55, strength: .9, jitter: .4,
+      where: 'levy', dir: 'motion', angle: 0, x: .5, y: .5, prob: 1, steps: new Array(16).fill(0) }, o);
+  }
+  // eight pads to start from: each a different act, each landing by a different rule
+  function defaults() {
+    const on = (...s) => { const a = new Array(16).fill(0); for (const i of s) a[i] = 1; return a; };
+    return [
+      pad(0, { ops: [op('stamp', 'b', { shadow: .6 }), op('tear', 'a', { slide: .8 })], shape: 'scrap', size: .26, aspect: .7, where: 'levy', dir: 'random', steps: on(0, 10) }),
+      pad(1, { ops: [op('drag')], shape: 'stroke', size: .34, aspect: .22, where: 'levy', dir: 'motion', steps: euclid(3, 16, 2) }),
+      pad(2, { ops: [op('scrape', 'a', { row: .25, density: .7 })], shape: 'strip', size: .45, aspect: .12, where: 'tape', dir: 'fixed', angle: 0, steps: euclid(5, 16, 1) }),
+      pad(3, { ops: [op('stutter', 'a', { slice: .2, drift: .4 })], shape: 'strip', size: .4, aspect: .18, where: 'bright', dir: 'contour', steps: on(6, 14) }),
+      pad(4, { ops: [op('punch', 'c', { shadow: .7 })], shape: 'scrap', size: .16, aspect: .9, where: 'dark', dir: 'random', steps: on(4) }),
+      pad(5, { ops: [op('burn', 'b', { mode: 1 / 3 }), op('bleed', 'a', { rim: .7 })], shape: 'blob', size: .3, aspect: .8, where: 'walk', dir: 'random', strength: .7, steps: on(8) }),
+      pad(6, { ops: [op('crumple', 'a', { depth: .6 })], shape: 'blob', size: .32, aspect: .75, where: 'margin', dir: 'random', steps: on(12) }),
+      pad(7, { ops: [op('stretch', 'a', { amount: .5 }), op('crush', 'a', { cell: .3 })], shape: 'strip', size: .38, aspect: .2, where: 'edge', dir: 'slope', steps: on(2, 15) }),
+    ];
+  }
+
+  // Euclidean rhythm: k hits spread as evenly as possible over n steps, rotated
+  function euclid(k, n, rot = 0) {
+    const out = new Array(n).fill(0); k = clamp(Math.round(k), 0, n);
+    if (!k) return out;
+    for (let i = 0; i < n; i++) if (Math.floor(i * k / n) !== Math.floor((i - 1) * k / n)) out[i] = 1;
+    out[0] = 1; // the pattern starts on a hit; rotation moves it
+    const r = ((rot % n) + n) % n;
+    return out.map((_, i) => out[(i - r + n) % n]);
+  }
+
+  // where the next hit lands. state holds each pad's walker; grid is the
+  // page read back small (lum[], w, h) for the rules that follow the picture.
+  function lumAt(grid, x, y) {
+    if (!grid) return .5;
+    const gx = clamp(x * (grid.w - 1), 0, grid.w - 1), gy = clamp(y * (grid.h - 1), 0, grid.h - 1), i = Math.floor(gx), j = Math.floor(gy), fx = gx - i, fy = gy - j;
+    const g = (a, b) => grid.lum[clamp(b, 0, grid.h - 1) * grid.w + clamp(a, 0, grid.w - 1)];
+    return (g(i, j) * (1 - fx) + g(i + 1, j) * fx) * (1 - fy) + (g(i, j + 1) * (1 - fx) + g(i + 1, j + 1) * fx) * fy;
+  }
+  function gradAt(grid, x, y) { const e = 1.5 / (grid ? grid.w : 32); return [lumAt(grid, x + e, y) - lumAt(grid, x - e, y), lumAt(grid, x, y + e) - lumAt(grid, x, y - e)]; }
+  function reflect(v) { if (v < .04) v = .08 - v; if (v > .96) v = 1.92 - v; return clamp(v, .04, .96); }
+  function where(pd, st, grid, rng, touch) {
+    const s = st || {}; if (s.x == null) { s.x = .2 + rng() * .6; s.y = .2 + rng() * .6; }
+    let x = s.x, y = s.y;
+    const pick = (score) => { let best = null, bs = -1e9; for (let i = 0; i < 18; i++) { const cx = .06 + rng() * .88, cy = .06 + rng() * .88, sc = score(cx, cy) + rng() * .04; if (sc > bs) { bs = sc; best = [cx, cy]; } } return best; };
+    switch (pd.where) {
+      case 'levy': { const a = rng() * 6.2832, L = Math.min(.55, .018 * Math.pow(Math.max(1e-4, rng()), -1 / 1.4)); x = reflect(x + Math.cos(a) * L); y = reflect(y + Math.sin(a) * L); break; }
+      case 'walk': { const gs = () => { let u = 0; for (let i = 0; i < 4; i++) u += rng(); return (u - 2) / 1.15; }; x = reflect(x + gs() * .035); y = reflect(y + gs() * .035); break; }
+      case 'tape': { const step = Math.max(.04, pd.size * .55); x += step; if (x > .96) { x = .04 + rng() * .04; y += Math.max(.05, pd.size * pd.aspect * 1.3); if (y > .96) y = .04 + rng() * .04; } y = clamp(y + (rng() - .5) * .01, .04, .96); break; }
+      case 'bright': [x, y] = pick((cx, cy) => lumAt(grid, cx, cy)); break;
+      case 'dark': [x, y] = pick((cx, cy) => -lumAt(grid, cx, cy)); break;
+      case 'edge': [x, y] = pick((cx, cy) => { const g = gradAt(grid, cx, cy); return Math.hypot(g[0], g[1]) * 6; }); break;
+      case 'margin': [x, y] = pick((cx, cy) => -Math.min(cx, cy, 1 - cx, 1 - cy) * 4); break;
+      case 'fixed': x = pd.x; y = pd.y; break;
+    }
+    if (touch) { x = touch[0]; y = touch[1]; }
+    const vx = x - s.x, vy = y - s.y;
+    s.x = x; s.y = y; if (Math.hypot(vx, vy) > 1e-4) s.ang = Math.atan2(vy, vx);
+    return { x, y, st: s };
+  }
+  function direction(pd, s, grid, rng, x, y, strokeAng) {
+    if (strokeAng != null && (pd.dir === 'motion' || pd.dir === 'random')) return strokeAng;
+    switch (pd.dir) {
+      case 'fixed': return pd.angle * Math.PI;
+      case 'motion': return s.ang ?? rng() * 6.2832;
+      case 'contour': { const g = gradAt(grid, x, y); return Math.hypot(g[0], g[1]) < 1e-4 ? rng() * 6.2832 : Math.atan2(g[1], g[0]) + Math.PI / 2; }
+      case 'slope': { const g = gradAt(grid, x, y); return Math.hypot(g[0], g[1]) < 1e-4 ? rng() * 6.2832 : Math.atan2(g[1], g[0]); }
+      default: return rng() * 6.2832;
+    }
+  }
+
+  // one hit of a pad at (x, y) pointing at ang: the engine ops, in order
+  function hit(pd, x, y, ang, asp, rng, srcAsp) {
+    const sz = pd.size * (1 + (rng() - .5) * pd.jitter * 1.4), half = [sz / 2, Math.max(.004, sz * pd.aspect / 2)];
+    const seed = rng() * 100;
+    return pd.ops.map((o) => {
+      const d = OP[o.id], p = [0, 0, 0, 0];
+      d.params.forEach((q, i) => { if (i < 4) p[i] = o.p[q.id]; });
+      const e = { op: d.index, c: [x, 1 - y], th: -ang, half, shape: idx(SHAPES, pd.shape), k: pd.strength, p, seed: seed + d.index * 1.7, src: o.src };
+      if (d.src) {
+        const pickP = d.params.find((q) => q.id === 'pick'), how = pickP ? choice(pickP, o.p.pick) : 2;
+        const zoomP = d.params.find((q) => q.id === 'zoom'), zoom = zoomP ? Math.pow(2, (o.p.zoom - .4) * 3) : 1;
+        const sa = (srcAsp && srcAsp[o.src]) || asp;
+        e.srcS = zoom; e.srcAsp = sa;
+        if (how === 2) { e.srcC = null; } // the source at the same place as the hit (cover fit)
+        else {
+          const st = o._pick || (o._pick = [.2 + rng() * .6, .2 + rng() * .6]);
+          const r = how === 1 ? st : [.1 + rng() * .8, .1 + rng() * .8];
+          e.srcC = [r[0], 1 - r[1]];
+        }
+      }
+      return e;
+    });
+  }
+
+  // ---------- dice: a family per pad, chains that cross families ----------
+  const FAM = { cut: ['stamp', 'tear', 'punch'], smear: ['drag', 'scrape', 'stutter', 'stretch'], surface: ['bleed', 'crumple', 'erase', 'crush'], mix: ['burn', 'bend'] };
+  const SHAPE_FOR = { stamp: ['scrap', 'blob'], tear: ['scrap'], punch: ['scrap', 'blob'], drag: ['stroke', 'blob'], scrape: ['strip', 'scrap'], stutter: ['strip'], stretch: ['strip', 'scrap'], bleed: ['blob'], crumple: ['blob', 'scrap'], erase: ['stroke', 'strip'], crush: ['scrap', 'strip'], burn: ['blob', 'scrap'], bend: ['scrap', 'strip'] };
+  function rollPad(k, rng, avail) {
+    const pickA = (a) => a[Math.floor(rng() * a.length)];
+    const fams = Object.keys(FAM), first = pickA(fams), n = Math.min(3, 1 + Math.floor(rng() * rng() * 3.2));
+    const ops = []; let fam = first;
+    for (let i = 0; i < n; i++) {
+      const id = pickA(FAM[fam]), d = OP[id];
+      const o = op(id, pickA(avail.length ? avail : ['a']));
+      for (const q of d.params) o.p[q.id] = q.choice ? Math.floor(rng() * q.choice.length) / Math.max(1, q.choice.length - 1) : clamp(q.d + (rng() - .5) * .7, 0, 1);
+      if (d.src && rng() < .15) o.src = 'sheet';
+      ops.push(o); fam = pickA(fams.filter((f) => f !== fam));
+    }
+    const shape = pickA(SHAPE_FOR[ops[0].id]);
+    const long = shape === 'strip' || shape === 'stroke';
+    return pad(k, { ops, shape, size: .12 + rng() * .32, aspect: long ? .08 + rng() * .2 : .45 + rng() * .5, strength: .55 + rng() * .45, jitter: rng() * .7,
+      where: pickA(WHERE.map((w) => w[0]).filter((w) => w !== 'fixed')), dir: pickA(DIRS.map((d) => d[0])), angle: rng(), x: .2 + rng() * .6, y: .2 + rng() * .6 });
+  }
+  function rollPattern(pads, rng) {
+    for (const p of pads) { const k = rng() < .2 ? 0 : Math.floor(rng() * rng() * 7) + 1; p.steps = euclid(k, 16, Math.floor(rng() * 16)); p.prob = rng() < .3 ? .4 + rng() * .5 : 1; }
+  }
+  const label = (pd) => pd.ops.map((o) => OP[o.id].k.slice(0, 1)).join('→') || '空';
+
+  return { OPS, OP, SHAPES, WHERE, DIRS, SRCS, INKS, defaults, op, pad, euclid, where, direction, hit, rollPad, rollPattern, label, lumAt, clamp, choice };
+}
+if (typeof module !== 'undefined') module.exports = UchiPads;
+
+(() => {
+const $ = (id) => document.getElementById(id);
+const cv = $('cv');
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in attrs || {}) { const v = attrs[k]; if (v == null || v === false) continue; if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+let msgT = 0;
+function msg(t, err) { const m = $('msg'); m.textContent = t || ''; m.classList.toggle('err', !!err); clearTimeout(msgT); if (t && !err) msgT = setTimeout(() => { if (m.textContent === t) m.textContent = ''; }, 9000); }
+
+let E = null;
+try { E = UchiEngine(cv); } catch (e) { console.error(e); }
+if (!E) { msg('この画面では WebGL2 が使えないため動きません。新しめの Chrome、Safari、Firefox で開いてください。', true); return; }
+const U = UchiPads();
+const phone = Math.min(screen.width, screen.height) < 700;
+const S = { tempo: 96, playing: false, step: -1, acc: 0, start: 'a', under: 'paper', res: 1080, sel: 0, paper: [.93, .915, .875], started: false };
+let pads = U.defaults(), pst = pads.map(() => ({}));
+let dirty = true, gridCache = null, gridStale = true, hits = 0;
+
+// ---------- the sheet ----------
+const sheetAsp = () => { const s = E.slots.find((x) => x.el); return s ? clamp(s.w / s.h, .4, 2.5) : 4 / 3; };
+function sizeFor() { const a = sheetAsp(), L = S.res; let w = a >= 1 ? L : L * a, hh = a >= 1 ? L / a : L; return [Math.max(2, Math.round(w / 2) * 2), Math.max(2, Math.round(hh / 2) * 2)]; }
+function freshSheet(note) {
+  const [w, hh] = sizeFor(); E.resize(w, hh);
+  document.documentElement.style.setProperty('--asp', (w / hh).toFixed(4));
+  E.blank(S.start, S.paper); dirty = true; gridStale = true;
+  for (const s of pst) { delete s.x; delete s.y; }
+  if (note) msg(note);
+}
+function gridNow() { if (gridStale || !gridCache) { const [w, hh] = E.size; gridCache = E.grid(48, Math.max(8, Math.round(48 * hh / w))); gridStale = false; } return gridCache; }
+const NEEDS_GRID = new Set(['bright', 'dark', 'edge']);
+function srcAsp() { const o = {}; ['a', 'b', 'c'].forEach((k, i) => { const s = E.slots[i]; if (s.el) o[k] = s.w / s.h; }); return o; }
+function fire(i, o = {}) {
+  const pd = pads[i]; if (!pd || !pd.ops.length || !E.slots.some((s) => s.el)) return false;
+  const g = NEEDS_GRID.has(pd.where) || pd.dir === 'contour' || pd.dir === 'slope' ? gridNow() : null;
+  const w = U.where(pd, pst[i], g, Math.random, o.touch);
+  const ang = U.direction(pd, w.st, g, Math.random, w.x, w.y, o.ang);
+  const [W, H] = E.size;
+  for (const e of U.hit(pd, w.x, w.y, ang, W / H, Math.random, srcAsp())) E.apply(e, { paper: S.paper, under: S.under });
+  dirty = true; gridStale = true; hits++;
+  if (!o.quiet) { mark(w.x, w.y, pd.color); const b = padEls[i]; if (b) { b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit'); } }
+  return true;
+}
+function mark(x, y, color) {
+  const cr = cv.getBoundingClientRect(), sr = $('stage').getBoundingClientRect();
+  const m = h('i', { style: `left:${cr.left - sr.left + x * cr.width}px;top:${cr.top - sr.top + y * cr.height}px;--c:${color}` });
+  $('marks').append(m); setTimeout(() => m.remove(), 800);
+}
+// one bar of the pattern, all at once
+function oneBar() {
+  if (!E.slots.some((s) => s.el)) return;
+  E.snapshot(); let n = 0;
+  for (let st = 0; st < 16; st++) pads.forEach((pd, i) => { if (pd.steps[st] && Math.random() < pd.prob) n += fire(i, { quiet: true }) ? 1 : 0; });
+  msg(`一小節ぶん、${n} 打を打ち込みました。元に戻すで一小節まるごと消えます。`);
+}
+
+// ---------- materials ----------
+const files = [0, 1, 2].map((i) => $('file' + i)), slotUI = [], URLS = [null, null, null], LET = ['A', 'B', 'C'];
+function buildSlots() {
+  for (let i = 0; i < 3; i++) {
+    const drop = h('button', { class: 'drop', type: 'button', 'aria-label': `${LET[i]} に写真か動画を入れる`, onclick: () => files[i].click() }, h('span', { class: 'ltr' }, LET[i]), h('span', { class: 'ph' }, '入れる'));
+    const nm = h('span', {}, '空き'), x = h('button', { class: 'x', type: 'button', hidden: true, onclick: () => clearSlot(i) }, '外す');
+    $('slots').append(h('div', { class: 'slot' }, drop, h('div', { class: 'meta' }, nm, x)));
+    slotUI.push({ drop, nm, x });
+    files[i].addEventListener('change', () => { const f = files[i].files[0]; if (f) loadFile(i, f); files[i].value = ''; });
+    dropZone(drop, (fl) => loadFile(i, fl[0]));
+  }
+}
+function dropZone(el, onFiles) {
+  el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('on'); });
+  el.addEventListener('dragleave', () => el.classList.remove('on'));
+  el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('on'); const fl = [...(e.dataTransfer?.files || [])].filter((f) => /^(image|video)\//.test(f.type) || /\.(mp4|mov|m4v|webm|jpe?g|png|gif|webp|heic|avif)$/i.test(f.name)); if (fl.length) onFiles(fl); });
+}
+function loadFile(i, file) {
+  const isVid = file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm)$/i.test(file.name), url = URL.createObjectURL(file);
+  const fail = () => { URL.revokeObjectURL(url); msg(`「${file.name}」を開けませんでした。`, true); };
+  if (isVid) {
+    const v = document.createElement('video'); v.muted = true; v.loop = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.preload = 'auto';
+    v.addEventListener('loadeddata', () => { place(i, v, 'video', v.videoWidth, v.videoHeight, url, file.name); if ('requestVideoFrameCallback' in v) { const cb = () => { if (E.slots[i].el !== v) return; E.slots[i].fresh = true; v.requestVideoFrameCallback(cb); }; v.requestVideoFrameCallback(cb); } else v._poll = true; }, { once: true });
+    v.addEventListener('error', fail, { once: true }); v.src = url; v.play().catch(() => {});
+  } else {
+    const img = new Image();
+    img.onload = () => { let w = img.naturalWidth, hh = img.naturalHeight, src = img; const max = 2400;
+      if (Math.max(w, hh) > max) { const k = max / Math.max(w, hh), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(hh * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); src = c; w = c.width; hh = c.height; }
+      place(i, src, 'image', w, hh, url, file.name, img); };
+    img.onerror = fail; img.src = url;
+  }
+}
+function place(i, el, kind, w, hh, url, name, thumb) {
+  const old = E.slots[i].el; if (old && old.tagName === 'VIDEO') { old.pause(); old.removeAttribute('src'); old.load(); }
+  if (URLS[i]) URL.revokeObjectURL(URLS[i]); URLS[i] = url;
+  E.setSource(i, el, kind, w, hh); E.upload();
+  const u = slotUI[i]; u.drop.querySelectorAll('img,video,canvas').forEach((n) => n.remove()); u.drop.querySelector('.ph').hidden = true;
+  u.drop.append(thumb || el); u.drop.classList.add('full'); u.nm.textContent = name; u.nm.title = name; u.x.hidden = false;
+  refresh();
+  if (!S.started) { S.started = true; if (!E.slots[{ a: 0, b: 1, c: 2 }[S.start]]?.el) S.start = LET[i].toLowerCase(); $('start').value = S.start; freshSheet(); oneBar(); }
+  else msg(`${LET[i]} に「${name}」を入れました。`);
+}
+function clearSlot(i) {
+  const old = E.slots[i].el; if (old && old.tagName === 'VIDEO') { old.pause(); old.removeAttribute('src'); old.load(); }
+  E.setSource(i, null); if (URLS[i]) { URL.revokeObjectURL(URLS[i]); URLS[i] = null; }
+  const u = slotUI[i]; u.drop.querySelectorAll('img,video,canvas').forEach((n) => n.remove()); u.drop.querySelector('.ph').hidden = false; u.drop.classList.remove('full'); u.nm.textContent = '空き'; u.x.hidden = true; refresh();
+}
+function refresh() { const any = E.slots.some((s) => s.el); $('empty').hidden = any; $('stage').classList.toggle('loaded', any); for (const id of ['still', 'rec', 'undo', 'fresh', 'bar', 'play']) $(id).disabled = !any || (id === 'rec' && mime === null); }
+document.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => files[+b.dataset.pick].click()));
+dropZone($('stage'), (fl) => { let k = 0; for (const f of fl) { while (k < 3 && E.slots[k].el) k++; if (k >= 3) break; loadFile(k, f); k++; } });
+const avail = () => { const a = ['a', 'b', 'c'].filter((k, i) => E.slots[i].el); return a.length ? a : ['a']; };
+$('start').addEventListener('change', () => { S.start = $('start').value; });
+$('under').addEventListener('change', () => { S.under = $('under').value; });
+$('res').value = String(S.res);
+$('res').addEventListener('change', () => { S.res = +$('res').value; if (E.slots.some((s) => s.el)) freshSheet('長辺を変えたので、新しい紙にしました。'); });
+$('fresh').addEventListener('click', () => { E.snapshot(); E.blank(S.start, S.paper); dirty = true; gridStale = true; msg('新しい紙にしました。元に戻すで前の紙に戻せます。'); });
+$('undo').addEventListener('click', () => { if (E.undo()) { dirty = true; gridStale = true; msg(`一つ前に戻しました（あと ${E.depth} 回）。`); } else msg('これ以上は戻せません。'); });
+
+// ---------- pads ----------
+const padEls = [];
+function buildPads() {
+  const box = $('pads'); box.textContent = ''; padEls.length = 0;
+  pads.forEach((pd, i) => {
+    const b = h('button', { class: 'pad', type: 'button', style: `--c:${pd.color}`, 'aria-pressed': String(i === S.sel), 'aria-label': `${pd.name}：${U.label(pd)}を打つ` },
+      h('b', {}, pd.name), h('span', {}, U.label(pd)), h('small', {}, (U.WHERE.find((w) => w[0] === pd.where) || [, ''])[1]));
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (!E.slots.some((s) => s.el)) { msg('先に素材を入れてください。'); return; } E.snapshot(); fire(i); if (S.sel !== i) { S.sel = i; buildPads(); buildEditor(); } });
+    b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); E.snapshot(); fire(i); S.sel = i; buildPads(); buildEditor(); } });
+    padEls.push(b); box.append(b);
+  });
+}
+
+// ---------- the step pattern ----------
+let cellEls = [];
+function buildSeq() {
+  const g = $('seq'); g.textContent = ''; cellEls = [];
+  pads.forEach((pd, i) => {
+    g.append(h('div', { class: 'rh', style: `--c:${pd.color}` }, h('i'), pd.name));
+    const row = [];
+    for (let s = 0; s < 16; s++) {
+      const c = h('button', { class: 'cell' + (s % 4 === 0 ? ' beat' : ''), type: 'button', style: `--c:${pd.color}`, 'aria-pressed': String(!!pd.steps[s]), 'aria-label': `${pd.name} ${s + 1} 拍目` });
+      c.addEventListener('click', () => { pd.steps[s] = pd.steps[s] ? 0 : 1; c.setAttribute('aria-pressed', String(!!pd.steps[s])); });
+      row.push(c); g.append(c);
+    }
+    cellEls.push(row);
+    const k = pd.steps.reduce((a, b) => a + b, 0);
+    g.append(h('div', { class: 'rc' },
+      h('button', { type: 'button', title: 'ユークリッド：打数を一つ減らして均等に並べ直す', onclick: () => { pd.steps = U.euclid(Math.max(0, k - 1), 16); buildSeq(); } }, 'E−'),
+      h('button', { type: 'button', title: 'ユークリッド：打数を一つ増やして均等に並べ直す', onclick: () => { pd.steps = U.euclid(Math.min(16, k + 1), 16); buildSeq(); } }, 'E+'),
+      h('button', { type: 'button', title: '一つ右へ回す', onclick: () => { pd.steps.unshift(pd.steps.pop()); buildSeq(); } }, '↻')));
+  });
+}
+function showStep(s) { cellEls.forEach((row) => row.forEach((c, k) => c.classList.toggle('now', k === s))); }
+
+// ---------- editor for the chosen pad ----------
+function slider(id, label, get, set, fmt) {
+  const out = h('output', {}), inp = h('input', { type: 'range', id, min: 0, max: 1000, value: Math.round(get() * 1000), 'aria-label': label });
+  const upd = () => { out.textContent = fmt ? fmt(get()) : get().toFixed(2); };
+  inp.addEventListener('input', () => { set(inp.value / 1000); upd(); }); upd();
+  return h('div', { class: 'sl' }, h('label', { for: id }, h('span', {}, label), out), inp);
+}
+function seg(opts, get, set) {
+  const w = h('div', { class: 'seg', role: 'group' });
+  const sync = () => w.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === String(get()))));
+  for (const [v, t] of opts) w.append(h('button', { type: 'button', 'data-v': v, onclick: () => { set(v); sync(); } }, t));
+  sync(); return w;
+}
+const fld = (label, node) => h('div', { class: 'fld' }, h('span', {}, label), node);
+function buildEditor() {
+  const pd = pads[S.sel], el = $('editor'); el.textContent = ''; el.style.setProperty('--c', pd.color);
+  const re = () => { buildEditor(); buildPads(); };
+  el.append(h('div', { class: 'eh' }, h('h2', {}, `${pd.name}のパッド`), h('span', { class: 'grow' }),
+    h('button', { class: 'btn small', type: 'button', onclick: () => { const r = U.rollPad(S.sel, Math.random, avail()); r.steps = pd.steps; r.prob = pd.prob; pads[S.sel] = r; pst[S.sel] = {}; re(); msg(`${r.name}を振りました：${U.label(r)}。`); } }, 'このパッドを振る')));
+  const chain = h('div', { class: 'chain' });
+  pd.ops.forEach((o, k) => {
+    const d = U.OP[o.id];
+    const head = h('div', { class: 'sh' }, h('em', {}, `${k + 1}`), h('b', {}, d.k), h('span', { class: 'grow' }));
+    if (d.src) { const sel = h('select', { 'aria-label': '素材' }); for (const [v, t] of U.SRCS) sel.append(h('option', { value: v }, t)); sel.value = o.src; sel.addEventListener('change', () => { o.src = sel.value; delete o._pick; }); head.append(sel); }
+    head.append(
+      h('button', { type: 'button', disabled: k === 0, title: '前へ', onclick: () => { [pd.ops[k - 1], pd.ops[k]] = [pd.ops[k], pd.ops[k - 1]]; re(); } }, '↑'),
+      h('button', { type: 'button', disabled: k === pd.ops.length - 1, title: '後へ', onclick: () => { [pd.ops[k + 1], pd.ops[k]] = [pd.ops[k], pd.ops[k + 1]]; re(); } }, '↓'),
+      h('button', { type: 'button', title: 'この手を外す', onclick: () => { pd.ops.splice(k, 1); re(); } }, '×'));
+    const ps = h('div', { class: 'params' });
+    for (const q of d.params) {
+      if (q.choice) ps.append(fld(q.n, seg(q.choice.map((c, j) => [String(j), c]), () => String(U.choice(q, o.p[q.id])), (v) => { o.p[q.id] = +v / Math.max(1, q.choice.length - 1); delete o._pick; })));
+      else ps.append(slider(`p${k}${q.id}`, q.n, () => o.p[q.id], (v) => { o.p[q.id] = v; }));
+    }
+    chain.append(h('div', { class: 'step' }, head, h('p', {}, d.desc), ps));
+  });
+  if (pd.ops.length < 3) {
+    const sel = h('select', { 'aria-label': '足す手' }, h('option', { value: '' }, '選ぶ…'), U.OPS.map((d) => h('option', { value: d.id }, `${d.k}`)));
+    sel.addEventListener('change', () => { if (!sel.value) return; pd.ops.push(U.op(sel.value, avail()[Math.floor(Math.random() * avail().length)])); re(); });
+    chain.append(h('div', { class: 'addOp' }, `手を足す（${pd.ops.length}/3、上から順に打ちます）`, sel));
+  }
+  el.append(chain);
+  el.append(fld('形', seg(U.SHAPES, () => pd.shape, (v) => { pd.shape = v; })));
+  el.append(h('div', { class: 'params' },
+    slider('esize', '大きさ', () => clamp((pd.size - .03) / .8, 0, 1), (v) => { pd.size = .03 + v * .8; }, () => `${Math.round(pd.size * 100)}%`),
+    slider('easp', '細さ', () => clamp((pd.aspect - .04) / 1.2, 0, 1), (v) => { pd.aspect = .04 + v * 1.2; }, () => pd.aspect.toFixed(2)),
+    slider('ek', '強さ', () => pd.strength, (v) => { pd.strength = v; }),
+    slider('ej', 'ばらつき', () => pd.jitter, (v) => { pd.jitter = v; }),
+    slider('ep', '確率', () => pd.prob, (v) => { pd.prob = v; }, () => `${Math.round(pd.prob * 100)}%`)));
+  el.append(fld('打つ場所', seg(U.WHERE, () => pd.where, (v) => { pd.where = v; pst[S.sel] = {}; re(); })));
+  if (pd.where === 'fixed') el.append(h('div', { class: 'params' }, slider('ex', '横', () => pd.x, (v) => { pd.x = v; }), slider('ey', '縦', () => pd.y, (v) => { pd.y = v; })));
+  el.append(fld('向き', seg(U.DIRS, () => pd.dir, (v) => { pd.dir = v; re(); })));
+  if (pd.dir === 'fixed') el.append(h('div', { class: 'params' }, slider('ea', '角度', () => pd.angle, (v) => { pd.angle = v; }, () => `${Math.round(pd.angle * 180)}°`)));
+}
+
+// ---------- touching the sheet ----------
+let stroke = null;
+function sheetPoint(e) { const r = cv.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)]; }
+cv.addEventListener('pointerdown', (e) => {
+  if (!E.slots.some((s) => s.el)) return;
+  e.preventDefault(); cv.setPointerCapture(e.pointerId);
+  const p = sheetPoint(e); E.snapshot(); stroke = { last: p, moved: false, n: 0, id: e.pointerId };
+});
+cv.addEventListener('pointermove', (e) => {
+  if (!stroke || e.pointerId !== stroke.id) return;
+  const p = sheetPoint(e), [W, H] = E.size, a = W / H, pd = pads[S.sel];
+  const dx = (p[0] - stroke.last[0]) * a, dy = p[1] - stroke.last[1], dist = Math.hypot(dx, dy), gap = Math.max(.012, pd.size * .45);
+  if (dist >= gap) { stroke.moved = true; fire(S.sel, { touch: p, ang: Math.atan2(dy, dx) }); stroke.last = p; stroke.n++; }
+});
+const strokeEnd = (e) => {
+  if (!stroke || e.pointerId !== stroke.id) return;
+  if (!stroke.moved) fire(S.sel, { touch: stroke.last });
+  stroke = null;
+};
+cv.addEventListener('pointerup', strokeEnd); cv.addEventListener('pointercancel', strokeEnd);
+
+// ---------- transport ----------
+function setPlaying(p) {
+  S.playing = p; const b = $('play'); b.setAttribute('aria-pressed', String(p)); $('playLabel').textContent = p ? '止める' : '打ち込む';
+  if (!p) { showStep(-1); msg('止めました。紙はこのまま止まっています。'); } else { S.acc = 1e9; S.step = -1; }
+}
+$('play').addEventListener('click', () => setPlaying(!S.playing));
+$('tempo').addEventListener('input', () => { S.tempo = +$('tempo').value; $('tempoOut').textContent = S.tempo; });
+$('bar').addEventListener('click', oneBar);
+$('rollPads').addEventListener('click', () => { const keep = pads.map((p) => [p.steps, p.prob]); pads = pads.map((_, i) => Object.assign(U.rollPad(i, Math.random, avail()), { steps: keep[i][0], prob: keep[i][1] })); pst = pads.map(() => ({})); buildPads(); buildSeq(); buildEditor(); msg('パッドを振りました：' + pads.map((p) => `${p.name} ${U.label(p)}`).join('、') + '。パターンはそのままです。'); });
+$('rollPattern').addEventListener('click', () => { U.rollPattern(pads, Math.random); buildSeq(); msg('パターンを振りました（ユークリッド・リズムを回して重ねたもの）。'); });
+
+const inViewer = !!(window.claude && typeof window.claude.use === 'function');
+const DLP = inViewer ? window.claude.use('downloads').catch(() => null) : null;
+function stamp() { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; }
+async function deliver(name, blob) {
+  if (inViewer) {
+    const dl = await DLP; if (!dl) { msg('この表示ではファイルを保存できません。', true); return; }
+    try { await dl.save({ filename: name, data: blob }); msg(`「${name}」を保存しました。`); }
+    catch (e) { const c = e && e.code; msg(c === 'declined' ? '保存をやめました。' : c === 'rate_limited' ? '保存の確認がまだ開いています。閉じてからもう一度押してください。' : c === 'host_unavailable' ? 'このアプリでは保存できません。ブラウザかパソコンで開いてください。' : 'この表示ではファイルを保存できません。', c !== 'declined'); }
+    return;
+  }
+  const url = URL.createObjectURL(blob), a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  msg(`「${name}」を書き出しました。`);
+}
+$('still').addEventListener('click', () => { E.show(); cv.toBlob((b) => { if (b) deliver(`uchikomi-${stamp()}.png`, b); else msg('静止画を作れませんでした。', true); }, 'image/png'); });
+function pickMime() { if (!window.MediaRecorder || !cv.captureStream) return null; for (const m of ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']) { try { if (MediaRecorder.isTypeSupported(m)) return m; } catch (e) {} } return ''; }
+const mime = pickMime();
+let rec = null, recChunks = [], recStart = 0;
+$('rec').addEventListener('click', () => {
+  if (rec) { rec.stop(); return; }
+  if (mime === null) { msg('このブラウザは録画に対応していません。', true); return; }
+  const stream = cv.captureStream(30);
+  try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 10e6 } : { videoBitsPerSecond: 10e6 }); } catch (e) { msg('録画を始められませんでした：' + e.message, true); rec = null; return; }
+  recChunks = []; const r = rec;
+  r.ondataavailable = (e) => { if (e.data && e.data.size) recChunks.push(e.data); };
+  r.onstop = () => { stream.getTracks().forEach((t) => t.stop()); const type = r.mimeType || mime || 'video/webm', blob = new Blob(recChunks, { type }); rec = null; recChunks = [];
+    $('rec').setAttribute('aria-pressed', 'false'); $('recLabel').textContent = '録画'; $('recBadge').hidden = true;
+    if (blob.size) deliver(`uchikomi-${stamp()}.${type.includes('mp4') ? 'mp4' : 'webm'}`, blob); else msg('録画が空でした。', true); };
+  r.start(500); recStart = performance.now();
+  $('rec').setAttribute('aria-pressed', 'true'); $('recLabel').textContent = '止めて保存'; $('recBadge').hidden = false;
+});
+
+// ---------- the loop: the sheet is drawn only when it changed ----------
+let last = performance.now();
+function tick(now, dtFixed) {
+  const dt = dtFixed ?? clamp((now - last) / 1000, 0, .25); last = Math.max(last, now);
+  for (let i = 0; i < 3; i++) { const s = E.slots[i]; if (s.el && s.el._poll && !s.el.paused) s.fresh = true; }
+  if (S.playing) {
+    const stepDur = 60 / S.tempo / 4;
+    S.acc = Math.min(S.acc + dt, stepDur * 2);
+    while (S.acc >= stepDur) {
+      S.acc -= stepDur; S.step = (S.step + 1) % 16;
+      const due = pads.map((pd, i) => pd.steps[S.step] && Math.random() < pd.prob ? i : -1).filter((i) => i >= 0);
+      if (due.length) { E.snapshot(); for (const i of due) fire(i); }
+      showStep(S.step);
+    }
+  }
+  if (dirty || rec) { E.show(); dirty = false; }
+  if (rec) { const s = Math.floor((now - recStart) / 1000); $('recTime').textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }
+}
+function loop(now) { try { tick(now); } catch (e) { console.error(e); } requestAnimationFrame(loop); }
+cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); msg('描画が止まりました（GPU の都合）。ページを読み込み直してください。', true); });
+
+buildSlots(); buildPads(); buildSeq(); buildEditor(); refresh();
+{ const [w, hh] = sizeFor(); E.resize(w, hh); document.documentElement.style.setProperty('--asp', (w / hh).toFixed(4)); }
+requestAnimationFrame(loop);
+
+// handle for the offline tests (tools/test.js)
+window.__uchi = { U, E, S, get pads() { return pads; }, set pads(v) { pads = v; pst = v.map(() => ({})); buildPads(); buildSeq(); buildEditor(); }, fire, oneBar, freshSheet, setPlaying, tick: (dt) => tick(performance.now(), dt), get hits() { return hits; } };
+})();
+
+</script>

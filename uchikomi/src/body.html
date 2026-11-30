@@ -1,0 +1,58 @@
+<div class="app">
+  <header class="top">
+    <h1><span class="ttl">打込</span><span class="nm">UCHIKOMI</span></h1>
+    <p>紙に、処理を一回ずつ打ち込む道具です。パッドを押すか、紙に触れる・なぞると、その場所だけが破れ、引きずられ、刻まれ、焼き付けられます。打たなければ紙は止まったまま。ステップシーケンサーで鳴らすと、リズムに合わせて少しずつ紙が変わります。</p>
+  </header>
+
+  <main class="main">
+    <section class="mon" aria-label="紙">
+      <div class="stage" id="stage">
+        <canvas id="cv" width="1080" height="810"></canvas>
+        <div class="marks" id="marks" aria-hidden="true"></div>
+        <div class="empty" id="empty">
+          <b>素材を入れる</b>
+          <p>写真か動画を A に入れると、それが紙になり、パターンが一小節ぶん打ち込まれます。B と C は貼る・抜く・焼くの素材になります。ここへドロップしても入ります。</p>
+          <div class="row"><button class="btn ink" type="button" data-pick="0">A を入れる</button><button class="btn" type="button" data-pick="1">B を入れる</button></div>
+        </div>
+        <div class="recBadge" id="recBadge" hidden><i></i><span id="recTime">00:00</span></div>
+      </div>
+      <div class="transport">
+        <button class="btn play" type="button" id="play" aria-pressed="false"><span class="tri" aria-hidden="true"></span><span id="playLabel">打ち込む</span></button>
+        <label class="tempo">テンポ <input type="range" id="tempo" min="40" max="220" value="96"><output id="tempoOut">96</output></label>
+        <button class="btn" type="button" id="undo">元に戻す</button>
+        <button class="btn" type="button" id="fresh">新しい紙</button>
+        <span class="grow"></span>
+        <button class="btn" type="button" id="still">静止画</button>
+        <button class="btn rec" type="button" id="rec" aria-pressed="false"><span class="dot"></span><span id="recLabel">録画</span></button>
+      </div>
+      <p class="msg" id="msg" role="status"></p>
+      <p class="hint">選んでいるパッドで、紙を押すとそこに一打、なぞると線に沿って続けて打ちます。</p>
+    </section>
+
+    <section class="desk" aria-label="パッドとパターン">
+      <div class="srcRow">
+        <div class="slots" id="slots"></div>
+        <div class="sheetSet">
+          <label>紙 <select id="start"><option value="a">A</option><option value="b">B</option><option value="c">C</option><option value="paper">白紙</option><option value="black">黒</option></select></label>
+          <label>下地 <select id="under"><option value="paper">紙</option><option value="black">黒</option><option value="a">A</option><option value="b">B</option><option value="c">C</option></select></label>
+          <label>長辺 <select id="res"><option value="720">720</option><option value="1080">1080</option><option value="1600">1600</option></select></label>
+        </div>
+      </div>
+      <div class="pads" id="pads" role="group" aria-label="パッド"></div>
+      <div class="diceRow">
+        <button class="btn" type="button" id="rollPads"><span class="die" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>パッドを振る</button>
+        <button class="btn" type="button" id="rollPattern"><span class="die" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>パターンを振る</button>
+        <button class="btn" type="button" id="bar">一小節だけ打つ</button>
+      </div>
+      <div class="seqWrap"><div class="seq" id="seq" role="grid" aria-label="ステップシーケンサー"></div></div>
+      <div class="editor" id="editor"></div>
+    </section>
+  </main>
+  <footer>
+    <span>打つたびに一つ前の紙を覚えています（14 回ぶん）。紙の外は鏡に映さず、端で止めています。</span>
+    <span>録画は MP4（使えないブラウザでは WebM）。</span>
+  </footer>
+  <input type="file" id="file0" accept="image/*,video/*" hidden>
+  <input type="file" id="file1" accept="image/*,video/*" hidden>
+  <input type="file" id="file2" accept="image/*,video/*" hidden>
+</div>
