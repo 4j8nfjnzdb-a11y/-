@@ -1,0 +1,88 @@
+<div class="app">
+  <header class="top">
+    <h1>継目 <span>Tsugime</span></h1>
+    <p>写真を層に切り出して重ね、層ごとに別のエフェクトを通してから合わせる作業台です。一枚に混ぜてから処理しないので、層どうしの継ぎ目が残ります。</p>
+  </header>
+
+  <main class="main">
+    <section class="stageCol" aria-label="画面">
+      <div class="stage" id="stage">
+        <canvas id="cv" width="800" height="800"></canvas>
+        <div class="brushRing" id="ring" hidden></div>
+        <div class="empty" id="empty">
+          <b>写真を入れてください</b>
+          <p>何枚でも入ります。最初の一枚が地いっぱいの層になり、次からは切り出した層として重なります。ここへドロップしても入ります。</p>
+          <button class="btn primary" type="button" id="pickEmpty">写真を入れる</button>
+        </div>
+        <div class="badge" id="abBadge" hidden>A を表示中</div>
+      </div>
+
+      <div class="tools">
+        <div class="seg" role="group" aria-label="手の道具">
+          <button type="button" data-tool="move" aria-pressed="true">動かす</button>
+          <button type="button" data-tool="drag" aria-pressed="false">引きずる</button>
+        </div>
+        <div class="seg" id="modes" role="group" aria-label="引きずり方" hidden>
+          <button type="button" data-mode="push" aria-pressed="true">押す</button>
+          <button type="button" data-mode="twl" aria-pressed="false">左にねじる</button>
+          <button type="button" data-mode="twr" aria-pressed="false">右にねじる</button>
+          <button type="button" data-mode="pin" aria-pressed="false">つまむ</button>
+          <button type="button" data-mode="blo" aria-pressed="false">ふくらます</button>
+        </div>
+        <div class="brush" id="brush" hidden></div>
+        <p class="hint" id="toolHint">選んだ層を指でドラッグして動かします。二本指でつまむと大きさと向きが変わります。</p>
+        <div class="row">
+          <button class="btn" type="button" id="undo">戻す</button>
+          <button class="btn" type="button" id="memA" title="今の絵を A として覚える">A に記憶</button>
+          <button class="btn" type="button" id="showA" aria-pressed="false" disabled>A と見比べる</button>
+          <span class="grow"></span>
+          <button class="btn" type="button" id="toSrc" title="今の絵を新しい写真として入れ、層にする">素材に戻す</button>
+          <button class="btn primary" type="button" id="export">PNG 書き出し</button>
+        </div>
+      </div>
+      <p class="msg" id="msg" role="status"></p>
+    </section>
+
+    <section class="panel" aria-label="設定">
+      <div class="box">
+        <div class="boxHead"><h2>写真</h2><button class="btn small" type="button" id="pick">写真を入れる</button></div>
+        <div class="srcs" id="srcs"></div>
+      </div>
+
+      <div class="box">
+        <div class="boxHead"><h2>地</h2></div>
+        <div class="docRow">
+          <label>比率 <select id="aspect"></select></label>
+          <label>長辺 <select id="long"><option value="1600">1600</option><option value="2400">2400</option><option value="3200">3200</option></select></label>
+          <label>色 <input type="color" id="bg" value="#000000"></label>
+        </div>
+      </div>
+
+      <div class="box">
+        <div class="boxHead"><h2>層</h2><button class="btn small" type="button" id="addLayer">層を足す</button></div>
+        <ol class="layers" id="layers"></ol>
+      </div>
+
+      <div class="box" id="selBox"></div>
+
+      <div class="box">
+        <div class="boxHead"><h2>状態</h2></div>
+        <p class="note">層とエフェクトの並びと、すべての値です。チャットに貼れば、どの値で何が起きたかがそのまま伝わります。写真そのものは含みません。</p>
+        <textarea id="stateText" rows="5" spellcheck="false" aria-label="状態の文字列"></textarea>
+        <div class="row">
+          <button class="btn" type="button" id="copyState">状態をコピー</button>
+          <button class="btn" type="button" id="applyState">貼った状態を読み込む</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="sheet" id="sheet" hidden>
+    <div class="sheetIn">
+      <p id="sheetMsg">長押し（パソコンでは右クリック）で画像を保存できます。</p>
+      <img id="sheetImg" alt="書き出した画像">
+      <button class="btn" type="button" id="sheetClose">閉じる</button>
+    </div>
+  </div>
+  <input type="file" id="file" accept="image/*" multiple hidden>
+</div>

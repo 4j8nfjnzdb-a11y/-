@@ -1,0 +1,475 @@
+/* ui.js — the bench: photographs, ground, layers, the selected layer's
+   chain, the hand tools on the picture, history, state text, export. */
+{
+'use strict';
+const $ = (id) => document.getElementById(id);
+const h = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const { clamp } = E;
+
+const S = { doc: [1600, 1600], bg: '#000000', layers: [], sel: -1 };
+const ui = { tool: 'move', mode: 'push', brush: { r: 0.06, k: 0.6 }, A: null, showA: false, aspect: '1:1', long: 1600 };
+const ASPECTS = [['1:1', 1, 1], ['4:5', 4, 5], ['3:4', 3, 4], ['2:3', 2, 3], ['3:2', 3, 2], ['4:3', 4, 3], ['16:9', 16, 9], ['photo', 0, 0]];
+
+const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage');
+let W = 800, H = 800, ghost = null, pending = false;
+
+const msg = (t) => { $('msg').textContent = t || ''; };
+const selL = () => S.layers[S.sel] || null;
+
+/* ---------------- preview size and drawing ---------------- */
+function fitPreview() {
+  const r = stage.getBoundingClientRect();
+  const pad = 14, aw = Math.max(80, r.width - pad), ah = Math.max(80, r.height - pad);
+  const a = S.doc[0] / S.doc[1];
+  let cw = aw, ch = aw / a;
+  if (ch > ah) { ch = ah; cw = ah * a; }
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  let pw = Math.round(cw * dpr), ph = Math.round(ch * dpr);
+  const cap = 1000 / Math.max(pw, ph);
+  if (cap < 1) { pw = Math.round(pw * cap); ph = Math.round(ph * cap); }
+  if (pw !== W || ph !== H) { W = cv.width = Math.max(16, pw); H = cv.height = Math.max(16, ph); }
+  cv.style.width = Math.round(cw) + 'px'; cv.style.height = Math.round(ch) + 'px';
+}
+function req() { if (!pending) { pending = true; requestAnimationFrame(draw); } }
+function draw() {
+  pending = false;
+  if (ui.showA && ui.A) { ctx.fillStyle = S.bg; ctx.fillRect(0, 0, W, H); ctx.drawImage(ui.A, 0, 0, W, H); return; }
+  E.render(S, ctx, W, H, ghost);
+}
+new ResizeObserver(() => { fitPreview(); req(); }).observe(stage);
+
+/* ---------------- ground ---------------- */
+function docDims() {
+  const a = ASPECTS.find((x) => x[0] === ui.aspect) || ASPECTS[0];
+  let rw = a[1], rh = a[2];
+  if (!rw) { const s = E.sources[(S.layers[0] || {}).src || 0]; rw = s ? s.w : 1; rh = s ? s.h : 1; }
+  return rw >= rh ? [ui.long, Math.round(ui.long * rh / rw)] : [Math.round(ui.long * rw / rh), ui.long];
+}
+function setDoc() { S.doc = docDims(); fitPreview(); req(); }
+$('aspect').innerHTML = ASPECTS.map((a) => `<option value="${a[0]}">${a[0] === 'photo' ? '最初の写真' : a[0]}</option>`).join('');
+$('aspect').onchange = (e) => { ui.aspect = e.target.value; setDoc(); commit(); };
+$('long').onchange = (e) => { ui.long = +e.target.value; setDoc(); commit(); };
+$('bg').oninput = (e) => { S.bg = e.target.value; req(); };
+$('bg').onchange = () => commit();
+
+/* ---------------- photographs ---------------- */
+$('pick').onclick = $('pickEmpty').onclick = () => $('file').click();
+$('file').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
+stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('dropping'); });
+stage.addEventListener('dragleave', () => stage.classList.remove('dropping'));
+stage.addEventListener('drop', (e) => { e.preventDefault(); stage.classList.remove('dropping'); addFiles([...e.dataTransfer.files].filter((f) => /^image\//.test(f.type))); });
+function loadImg(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { res(img); setTimeout(() => URL.revokeObjectURL(url), 1000); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error(file.name)); };
+    img.src = url;
+  });
+}
+async function addFiles(files) {
+  if (!files.length) return;
+  msg('読み込み中…');
+  let n = 0;
+  for (const f of files) {
+    try { const img = await loadImg(f); addSourceAsLayer(img, f.name.replace(/\.[^.]+$/, '')); n++; }
+    catch (err) { msg('読み込めませんでした：' + err.message); }
+  }
+  if (n) { msg(n + ' 枚入りました。'); panels(); setDoc(); commit(); }
+}
+function addSourceAsLayer(img, name) {
+  const si = E.addSource(img, name);
+  const first = S.layers.length === 0;
+  const L = E.newLayer(si, first);
+  if (!first) {
+    const i = S.layers.length;
+    L.pos = [0.5 + 0.17 * Math.cos(i * 2.4), 0.5 + 0.17 * Math.sin(i * 2.4)];
+    L.rot = ((i * 37) % 50) - 25;
+  }
+  S.layers.push(L); S.sel = S.layers.length - 1;
+  return L;
+}
+function renderSrcs() {
+  const box = $('srcs'); box.innerHTML = '';
+  E.sources.forEach((s, i) => {
+    const f = h('figure'), c = E.mk(96, 96), g = c.getContext('2d'), k = Math.max(96 / s.w, 96 / s.h);
+    g.drawImage(s.cv, (96 - s.w * k) / 2, (96 - s.h * k) / 2, s.w * k, s.h * k);
+    const b = h('button'); b.type = 'button'; b.title = 'この写真から層を足す'; b.style.cssText = 'padding:0;border:0;background:none'; b.appendChild(c);
+    b.onclick = () => { const L = E.newLayer(i, false); L.pos = [0.5, 0.5]; S.layers.push(L); S.sel = S.layers.length - 1; panels(); req(); commit(); msg('写真' + (i + 1) + ' から層を足しました。'); };
+    f.appendChild(b); f.appendChild(h('figcaption', '', (i + 1) + ' ' + s.name)); box.appendChild(f);
+  });
+  $('empty').hidden = E.sources.length > 0;
+}
+
+/* ---------------- faders ---------------- */
+function fmt(v, sp) { return sp.int ? String(Math.round(v)) : (Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2)); }
+function fader(label, sp, get, set) {
+  // sp: {min, max, def, log, int, unit}
+  const el = h('div', 'fd'), lb = h('button', 'lb', label), rg = h('input'), nm = h('input');
+  lb.type = 'button'; lb.title = 'ダブルクリックで既定値 ' + fmt(sp.def, sp) + (sp.unit || '');
+  rg.type = 'range'; rg.min = 0; rg.max = 1000; rg.step = 1; rg.setAttribute('aria-label', label);
+  nm.type = 'number'; nm.inputMode = 'decimal'; nm.step = sp.int ? 1 : 0.01; nm.setAttribute('aria-label', label + 'の値');
+  const to = (v) => sp.log ? Math.log(v / sp.min) / Math.log(sp.max / sp.min) * 1000 : (v - sp.min) / (sp.max - sp.min) * 1000;
+  const from = (t) => { let v = sp.log ? sp.min * Math.pow(sp.max / sp.min, t / 1000) : sp.min + (sp.max - sp.min) * t / 1000; return sp.int ? Math.round(v) : v; };
+  const show = () => { const v = get(); rg.value = to(v); nm.value = fmt(v, sp); };
+  rg.oninput = () => { const v = from(+rg.value); set(v); nm.value = fmt(v, sp); req(); };
+  rg.onchange = () => commit();
+  nm.onchange = () => { let v = parseFloat(nm.value); if (!isFinite(v)) { show(); return; } v = clamp(sp.int ? Math.round(v) : v, sp.min, sp.max); set(v); show(); req(); commit(); };
+  lb.ondblclick = () => { set(sp.def); show(); req(); commit(); };
+  el.append(lb, rg, nm); show(); el.refresh = show;
+  return el;
+}
+const spec = (s) => ({ min: s[2], max: s[3], def: s[4], ...(s[5] || {}) });
+
+/* brush settings (not part of the picture's state) */
+$('brush').append(
+  fader('大きさ', { min: 0.01, max: 0.35, def: 0.06, log: 1 }, () => ui.brush.r, (v) => { ui.brush.r = v; }),
+  fader('強さ', { min: 0.05, max: 1, def: 0.6 }, () => ui.brush.k, (v) => { ui.brush.k = v; }),
+);
+
+/* ---------------- layers list ---------------- */
+function layerLabel(i) { return '層' + (i + 1); }
+function renderLayers() {
+  const ol = $('layers'); ol.innerHTML = '';
+  for (let i = S.layers.length - 1; i >= 0; i--) {
+    const L = S.layers[i], li = h('li', i === S.sel ? 'sel' : '');
+    const eye = h('button', 'eye', '見'); eye.type = 'button'; eye.setAttribute('aria-pressed', String(L.vis)); eye.title = '表示';
+    eye.onclick = () => { L.vis = !L.vis; renderLayers(); req(); commit(); };
+    const nm = h('button', 'nm', layerLabel(i)); nm.type = 'button';
+    const s = E.sources[L.src]; nm.appendChild(h('small', '', (s ? '写真' + (L.src + 1) : '写真なし') + (L.fx.length ? ' · ' + L.fx.map((f) => E.FX[f.t].name).join('→') : '')));
+    nm.onclick = () => { S.sel = i; panels(); };
+    const up = h('button', 'btn x', '↑'); up.type = 'button'; up.title = '前へ'; up.disabled = i === S.layers.length - 1;
+    up.onclick = () => { [S.layers[i], S.layers[i + 1]] = [S.layers[i + 1], S.layers[i]]; S.sel = i + 1; panels(); req(); commit(); };
+    const dn = h('button', 'btn x', '↓'); dn.type = 'button'; dn.title = '後ろへ'; dn.disabled = i === 0;
+    dn.onclick = () => { [S.layers[i], S.layers[i - 1]] = [S.layers[i - 1], S.layers[i]]; S.sel = i - 1; panels(); req(); commit(); };
+    const del = h('button', 'btn x', '×'); del.type = 'button'; del.title = 'この層を消す';
+    del.onclick = () => { S.layers.splice(i, 1); S.sel = Math.min(S.sel, S.layers.length - 1); panels(); req(); commit(); msg(layerLabel(i) + 'を消しました。戻すで元に戻せます。'); };
+    li.append(eye, nm, up, dn, del); ol.appendChild(li);
+  }
+}
+$('addLayer').onclick = () => {
+  if (!E.sources.length) { $('file').click(); return; }
+  const cur = selL(), L = E.newLayer(cur ? cur.src : E.sources.length - 1, false);
+  S.layers.push(L); S.sel = S.layers.length - 1; panels(); req(); commit();
+};
+
+/* ---------------- the selected layer ---------------- */
+function renderSel() {
+  const box = $('selBox'), L = selL(); box.innerHTML = '';
+  box.hidden = !L;
+  if (!L) return;
+  const head = h('div', 'boxHead'); head.appendChild(h('h2', '', layerLabel(S.sel) + ' の設定')); box.appendChild(head);
+
+  // material
+  const m = h('div', 'sect'); m.appendChild(h('h3', '', '素材'));
+  const sel = h('select'); sel.setAttribute('aria-label', '写真');
+  sel.innerHTML = E.sources.map((s, i) => `<option value="${i}">写真${i + 1}</option>`).join('');
+  sel.value = L.src; sel.onchange = () => { L.src = +sel.value; drawThumb(); req(); commit(); renderLayers(); };
+  const lab = h('label', 'inline', '写真 '); lab.appendChild(sel); m.appendChild(lab);
+  const cr = h('div', 'cropRow'), th = E.mk(96, 96), fs = h('div', 'faders');
+  th.setAttribute('aria-label', '切り出す位置（ドラッグで動かす）');
+  const thumbDims = () => { const s = E.sources[L.src]; if (!s) return [96, 96]; const k = 96 / s.w; return [96, Math.max(24, Math.min(160, Math.round(s.h * k)))]; };
+  function drawThumb() {
+    const s = E.sources[L.src]; const [tw, tt] = thumbDims(); th.width = tw * 2; th.height = tt * 2; th.style.height = tt + 'px';
+    const g = th.getContext('2d'); g.clearRect(0, 0, th.width, th.height); if (!s) return;
+    g.drawImage(s.cv, 0, 0, th.width, th.height);
+    const [x, y, w, hh] = E.cropRect(L, s), k = th.width / s.w;
+    g.fillStyle = 'rgba(0,0,0,.55)'; g.beginPath(); g.rect(0, 0, th.width, th.height); g.rect(x * k, y * k, w * k, hh * k); g.fill('evenodd');
+    g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(x * k + 1, y * k + 1, w * k - 2, hh * k - 2);
+  }
+  let tp = null;
+  th.onpointerdown = (e) => { th.setPointerCapture(e.pointerId); tp = [e.clientX, e.clientY, L.crop[0], L.crop[1]]; };
+  th.onpointermove = (e) => {
+    if (!tp) return; const r = th.getBoundingClientRect();
+    L.crop[0] = clamp(tp[2] + (e.clientX - tp[0]) / r.width, 0, 1); L.crop[1] = clamp(tp[3] + (e.clientY - tp[1]) / r.height, 0, 1);
+    drawThumb(); cropF.forEach((f) => f.refresh && f.refresh()); req();
+  };
+  th.onpointerup = th.onpointercancel = () => { if (tp) { tp = null; renderSel(); commit(); } };
+  const cropF = [
+    fader('横', { min: 0, max: 1, def: 0.5 }, () => L.crop[0], (v) => { L.crop[0] = v; drawThumb(); }),
+    fader('縦', { min: 0, max: 1, def: 0.5 }, () => L.crop[1], (v) => { L.crop[1] = v; drawThumb(); }),
+    fader('幅', { min: 0.02, max: 1, def: 0.5 }, () => L.crop[2], (v) => { L.crop[2] = v; drawThumb(); }),
+    fader('高さ', { min: 0.02, max: 1, def: 0.5 }, () => L.crop[3], (v) => { L.crop[3] = v; drawThumb(); }),
+  ];
+  fs.append(...cropF); cr.append(th, fs); m.appendChild(cr); drawThumb();
+  // key
+  const kseg = h('div', 'seg'); kseg.setAttribute('role', 'group'); kseg.setAttribute('aria-label', '抜き方');
+  for (const [k, t] of [['rect', '矩形のまま'], ['luma', '明暗で抜く']]) {
+    const b = h('button', '', t); b.type = 'button'; b.setAttribute('aria-pressed', String(L.mask.k === k));
+    b.onclick = () => { L.mask.k = k; renderSel(); req(); commit(); }; kseg.appendChild(b);
+  }
+  m.appendChild(kseg);
+  if (L.mask.k === 'luma') {
+    const kf = h('div', 'faders');
+    kf.append(
+      fader('しきい', { min: 0, max: 1, def: 0.5 }, () => L.mask.th, (v) => { L.mask.th = v; }),
+      fader('やわらかさ', { min: 0, max: 0.5, def: 0.08 }, () => L.mask.soft, (v) => { L.mask.soft = v; }),
+    );
+    const inv = h('button', 'btn small', '明るい方を抜く'); inv.type = 'button'; inv.setAttribute('aria-pressed', String(L.mask.inv));
+    inv.onclick = () => { L.mask.inv = !L.mask.inv; renderSel(); req(); commit(); };
+    m.append(kf, inv);
+  }
+  box.appendChild(m);
+
+  // placement
+  const p = h('div', 'sect'); p.appendChild(h('h3', '', '置き方'));
+  const pf = h('div', 'faders');
+  pf.append(
+    fader('横', { min: -0.5, max: 1.5, def: 0.5 }, () => L.pos[0], (v) => { L.pos[0] = v; }),
+    fader('縦', { min: -0.5, max: 1.5, def: 0.5 }, () => L.pos[1], (v) => { L.pos[1] = v; }),
+    fader('回転', { min: -180, max: 180, def: 0, int: 1, unit: '°' }, () => L.rot, (v) => { L.rot = v; }),
+    fader('大きさ', { min: 0.05, max: 6, def: 1, log: 1 }, () => L.scale, (v) => { L.scale = v; }),
+    fader('不透明度', { min: 0, max: 1, def: 1 }, () => L.op, (v) => { L.op = v; }),
+  );
+  const bl = h('select'); bl.setAttribute('aria-label', '重ね方');
+  bl.innerHTML = E.BLENDS.map((b) => `<option value="${b[0]}">${b[1]}</option>`).join(''); bl.value = L.blend;
+  bl.onchange = () => { L.blend = bl.value; req(); commit(); };
+  const bll = h('label', 'inline', '重ね方 '); bll.appendChild(bl);
+  p.append(pf, bll); box.appendChild(p);
+
+  // chain
+  const c = h('div', 'sect'); c.appendChild(h('h3', '', 'エフェクト（上から順に通る）'));
+  const list = h('div', 'fxList');
+  L.fx.forEach((fx, i) => list.appendChild(fxCard(L, fx, i)));
+  if (!L.fx.length) list.appendChild(h('p', 'note', 'まだありません。下から足すと、この層だけに効きます。'));
+  const add = h('div', 'addFx');
+  for (const t of E.FX_ORDER) {
+    const b = h('button', 'btn small', '+ ' + E.FX[t].name); b.type = 'button';
+    b.onclick = () => { L.fx.push(E.newFx(t)); renderSel(); renderLayers(); req(); commit(); };
+    add.appendChild(b);
+  }
+  c.append(list, add); box.appendChild(c);
+}
+function fxCard(L, fx, i) {
+  const d = E.FX[fx.t], card = h('div', 'fx' + (fx.on ? '' : ' off'));
+  const head = h('div', 'fxHead'); head.appendChild(h('h3', '', (i + 1) + '. ' + d.name));
+  const on = h('button', 'on', fx.on ? '入' : '切'); on.type = 'button'; on.setAttribute('aria-pressed', String(fx.on)); on.title = '効かせる／外す';
+  on.onclick = () => { fx.on = !fx.on; renderSel(); req(); commit(); };
+  const up = h('button', 'btn x', '↑'); up.type = 'button'; up.title = '前に通す'; up.disabled = i === 0;
+  up.onclick = () => { [L.fx[i - 1], L.fx[i]] = [L.fx[i], L.fx[i - 1]]; renderSel(); renderLayers(); req(); commit(); };
+  const dn = h('button', 'btn x', '↓'); dn.type = 'button'; dn.title = '後に通す'; dn.disabled = i === L.fx.length - 1;
+  dn.onclick = () => { [L.fx[i + 1], L.fx[i]] = [L.fx[i], L.fx[i + 1]]; renderSel(); renderLayers(); req(); commit(); };
+  const del = h('button', 'btn x', '×'); del.type = 'button'; del.title = '外す';
+  del.onclick = () => { L.fx.splice(i, 1); renderSel(); renderLayers(); req(); commit(); };
+  head.append(on, up, dn, del); card.appendChild(head);
+  card.appendChild(h('p', 'note', d.note));
+  const fs = h('div', 'faders');
+  for (const s of d.params) fs.appendChild(fader(s[1], spec(s), () => fx.p[s[0]], (v) => { fx.p[s[0]] = v; }));
+  card.appendChild(fs);
+  if (fx.t === 'shift') {
+    const seg = h('div', 'seg');
+    for (const [k, t] of [['h', '横にずらす'], ['v', '縦にずらす']]) {
+      const b = h('button', '', t); b.type = 'button'; b.setAttribute('aria-pressed', String(fx.o.dir === k));
+      b.onclick = () => { fx.o.dir = k; renderSel(); req(); commit(); }; seg.appendChild(b);
+    }
+    card.appendChild(seg);
+  }
+  if (fx.t === 'drag') {
+    const row = h('div', 'row');
+    row.appendChild(h('span', 'note', fx.strokes.length + ' 筆'));
+    const back = h('button', 'btn small', '一筆戻す'); back.type = 'button'; back.disabled = !fx.strokes.length;
+    back.onclick = () => { fx.strokes.pop(); fx.__reset = (fx.__reset || 0) + 1; fx.__v++; renderSel(); req(); commit(); };
+    const clr = h('button', 'btn small', '全部消す'); clr.type = 'button'; clr.disabled = !fx.strokes.length;
+    clr.onclick = () => { fx.strokes = []; fx.__reset = (fx.__reset || 0) + 1; fx.__v++; renderSel(); req(); commit(); };
+    const go = h('button', 'btn small', '引きずる道具へ'); go.type = 'button'; go.onclick = () => setTool('drag');
+    row.append(back, clr, go); card.appendChild(row);
+  }
+  return card;
+}
+function panels() { renderSrcs(); renderLayers(); renderSel(); }
+
+/* ---------------- tools on the picture ---------------- */
+const HINTS = {
+  move: '選んだ層を指でドラッグして動かします。二本指でつまむと大きさと向きが変わります。',
+  drag: '選んだ層の上をなぞって画素を引きずります。ねじる・つまむ・ふくらますは、押さえている間ずっと効きます。',
+};
+function setTool(t) {
+  ui.tool = t;
+  document.querySelectorAll('[data-tool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === t)));
+  $('modes').hidden = $('brush').hidden = t !== 'drag';
+  $('toolHint').textContent = HINTS[t];
+  stage.classList.toggle('dragTool', t === 'drag'); stage.classList.toggle('moveTool', t === 'move');
+  if (t !== 'drag') $('ring').hidden = true;
+}
+document.querySelectorAll('[data-tool]').forEach((b) => { b.onclick = () => setTool(b.dataset.tool); });
+document.querySelectorAll('[data-mode]').forEach((b) => {
+  b.onclick = () => { ui.mode = b.dataset.mode; document.querySelectorAll('[data-mode]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); };
+});
+
+const pts = new Map();
+let gest = null, stroke = null, strokeFx = null, timer = 0, cursor = null;
+const docPt = (e) => {
+  const r = cv.getBoundingClientRect(), Lr = Math.max(S.doc[0], S.doc[1]);
+  const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+  return { fx, fy, u: fx * S.doc[0] / Lr, v: fy * S.doc[1] / Lr };
+};
+function ringAt(e) {
+  if (ui.tool !== 'drag') return;
+  const r = cv.getBoundingClientRect(), sr = stage.getBoundingClientRect(), Lr = Math.max(S.doc[0], S.doc[1]);
+  const d = 2 * ui.brush.r * Lr * r.width / S.doc[0], ring = $('ring');
+  ring.hidden = false; ring.style.width = ring.style.height = d + 'px';
+  ring.style.left = (e.clientX - sr.left) + 'px'; ring.style.top = (e.clientY - sr.top) + 'px';
+}
+function gestureState() {
+  const a = [...pts.values()];
+  if (a.length === 1) return { cx: a[0].x, cy: a[0].y, d: 1, ang: 0 };
+  const [p, q] = a;
+  return { cx: (p.x + q.x) / 2, cy: (p.y + q.y) / 2, d: Math.hypot(q.x - p.x, q.y - p.y) || 1, ang: Math.atan2(q.y - p.y, q.x - p.x) };
+}
+function startMove() {
+  const L = selL(); if (!L) return;
+  gest = { L, g0: gestureState(), pos: L.pos.slice(), rot: L.rot, scale: L.scale };
+}
+cv.addEventListener('pointerdown', (e) => {
+  if (!S.layers.length) return;
+  cv.setPointerCapture(e.pointerId);
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const L = selL(); if (!L) return;
+  if (ui.tool === 'move') { if (pts.size <= 2) startMove(); return; }
+  if (pts.size > 1) return;
+  // drag tool: paint into the last 引きずり of this layer, adding one if needed
+  strokeFx = [...L.fx].reverse().find((f) => f.t === 'drag');
+  if (!strokeFx) { strokeFx = E.newFx('drag'); L.fx.push(strokeFx); renderSel(); renderLayers(); msg(layerLabel(S.sel) + 'に引きずりを足しました。'); }
+  const p = docPt(e);
+  stroke = { m: ui.mode, r: ui.brush.r, k: ui.brush.k, pts: [p.u, p.v] };
+  strokeFx.strokes.push(stroke); strokeFx.__v++;
+  cursor = [p.u, p.v];
+  if (ui.mode !== 'push') timer = setInterval(() => { if (stroke) { stroke.pts.push(cursor[0], cursor[1]); strokeFx.__v++; req(); } }, 40);
+  ringAt(e); req();
+});
+cv.addEventListener('pointermove', (e) => {
+  ringAt(e);
+  if (!pts.has(e.pointerId)) return;
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ui.tool === 'move' && gest) {
+    const g = gestureState(), r = cv.getBoundingClientRect(), L = gest.L;
+    const k = g.d / gest.g0.d, da = (g.ang - gest.g0.ang) * 180 / Math.PI;
+    L.pos = [gest.pos[0] + (g.cx - gest.g0.cx) / r.width, gest.pos[1] + (g.cy - gest.g0.cy) / r.height];
+    L.rot = gest.rot + da; L.scale = clamp(gest.scale * k, 0.02, 20);
+    const t = (L.rot - gest.rot) * Math.PI / 180, ks = L.scale / gest.scale, a = ks * Math.cos(t), b = ks * Math.sin(t);
+    const p0x = gest.pos[0] * W, p0y = gest.pos[1] * H, p1x = L.pos[0] * W, p1y = L.pos[1] * H;
+    ghost = { layer: L, m: [a, b, -b, a, p1x - (a * p0x - b * p0y), p1y - (b * p0x + a * p0y)] };
+    req(); return;
+  }
+  if (stroke && ui.mode === 'push') {
+    const p = docPt(e), n = stroke.pts.length;
+    if (Math.hypot(p.u - stroke.pts[n - 2], p.v - stroke.pts[n - 1]) * 256 < 0.5) return;
+    stroke.pts.push(p.u, p.v); strokeFx.__v++; req();
+  } else if (stroke) { const p = docPt(e); cursor = [p.u, p.v]; }
+});
+function endPointer(e) {
+  pts.delete(e.pointerId);
+  if (ui.tool === 'move' && gest) {
+    if (pts.size === 1) { startMove(); return; }
+    if (pts.size === 0) { gest = null; ghost = null; req(); renderSel(); commit(); }
+    return;
+  }
+  if (stroke) {
+    clearInterval(timer); timer = 0;
+    if (stroke.pts.length < 4 && stroke.m === 'push') { strokeFx.strokes.pop(); strokeFx.__reset = (strokeFx.__reset || 0) + 1; }
+    stroke = null; renderSel(); commit(); req();
+  }
+}
+cv.addEventListener('pointerup', endPointer);
+cv.addEventListener('pointercancel', endPointer);
+cv.addEventListener('pointerleave', () => { if (!stroke) $('ring').hidden = true; });
+
+/* ---------------- history and state text ---------------- */
+const hist = [];
+function stateText() {
+  const o = E.serialize(S); o.aspect = ui.aspect;
+  const L = o.layers; delete o.layers;
+  return JSON.stringify(o).slice(0, -1) + ',"layers":[\n' + L.map((l) => JSON.stringify(l)).join(',\n') + ']}';
+}
+function commit() {
+  E.quantize(S);
+  const s = stateText();
+  if (hist[hist.length - 1] !== s) { hist.push(s); if (hist.length > 60) hist.shift(); }
+  $('undo').disabled = hist.length < 2;
+  $('stateText').value = s;
+}
+function load(o) {
+  const d = E.deserialize(o);
+  S.doc = d.doc; S.bg = d.bg; S.layers = d.layers; S.sel = clamp(S.sel, -1, S.layers.length - 1);
+  if (S.sel < 0 && S.layers.length) S.sel = S.layers.length - 1;
+  if (typeof o.aspect === 'string' && ASPECTS.some((a) => a[0] === o.aspect)) ui.aspect = o.aspect;
+  ui.long = Math.max(S.doc[0], S.doc[1]);
+  $('aspect').value = ui.aspect; $('long').value = [1600, 2400, 3200].includes(ui.long) ? ui.long : 1600; $('bg').value = S.bg;
+  fitPreview(); panels(); req();
+  const miss = S.layers.filter((L) => !E.sources[L.src]).length;
+  return miss;
+}
+function undo() {
+  if (hist.length < 2) return;
+  hist.pop();
+  load(JSON.parse(hist[hist.length - 1]));
+  $('undo').disabled = hist.length < 2; $('stateText').value = hist[hist.length - 1];
+}
+$('undo').onclick = undo;
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); }
+});
+$('copyState').onclick = async () => {
+  const t = $('stateText').value;
+  try { await navigator.clipboard.writeText(t); msg('状態をコピーしました。'); }
+  catch (_) { $('stateText').select(); try { document.execCommand('copy'); msg('状態をコピーしました。'); } catch (__) { msg('コピーできませんでした。欄の文字を選んでコピーしてください。'); } }
+};
+$('applyState').onclick = () => {
+  let o;
+  try { o = JSON.parse($('stateText').value); } catch (_) { msg('読めませんでした。状態の文字列をそのまま貼ってください。'); return; }
+  try {
+    const miss = load(o); commit();
+    msg(miss ? '読み込みました。ただし ' + miss + ' つの層の写真がまだ入っていません（写真は入れた順の番号で指します）。' : '読み込みました。');
+  } catch (err) { msg(err.message); }
+};
+
+/* ---------------- A / B ---------------- */
+$('memA').onclick = () => {
+  if (!S.layers.length) return;
+  ui.A = E.mk(W, H); ui.A.getContext('2d').drawImage(cv, 0, 0);
+  $('showA').disabled = false; msg('今の絵を A として覚えました。');
+};
+$('showA').onclick = () => {
+  ui.showA = !ui.showA; $('showA').setAttribute('aria-pressed', String(ui.showA)); $('abBadge').hidden = !ui.showA; req();
+};
+
+/* ---------------- full-size render, export, back to material ---------------- */
+function renderFull() {
+  const [w, hh] = S.doc, c = E.mk(w, hh);
+  E.render(S, c.getContext('2d'), w, hh, null, false);
+  return c;
+}
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+let exportN = 0;
+$('export').onclick = async () => {
+  if (!S.layers.length) { msg('まだ層がありません。'); return; }
+  msg('元の大きさで描いています…'); await nextFrame();
+  const c = renderFull();
+  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  const name = 'tsugime-' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '') + '-' + (++exportN) + '.png';
+  if (!window.claude) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); msg(S.doc.join('×') + ' で書き出しました。'); return; }
+  let dl = null;
+  try { dl = await window.claude.use('downloads'); } catch (_) { dl = null; }
+  if (dl) {
+    try { await dl.save({ filename: name, data: blob }); msg(S.doc.join('×') + ' で保存しました。'); return; }
+    catch (err) { if (err && err.code === 'declined') { msg('保存を取りやめました。'); return; } }
+  }
+  showSheet(blob);
+};
+function showSheet(blob) {
+  const img = $('sheetImg'); if (img.src) URL.revokeObjectURL(img.src);
+  img.src = URL.createObjectURL(blob); $('sheet').hidden = false; msg('');
+}
+$('sheetClose').onclick = () => { $('sheet').hidden = true; };
+$('toSrc').onclick = async () => {
+  if (!S.layers.length) { msg('まだ層がありません。'); return; }
+  msg('元の大きさで描いています…'); await nextFrame();
+  const c = renderFull();
+  const si = E.addSource(c, '書き出し' + (E.sources.length + 1));
+  const L = E.newLayer(si, true); S.layers.push(L); S.sel = S.layers.length - 1;
+  panels(); req(); commit(); msg('今の絵を写真' + (si + 1) + ' として入れ、いちばん上の層にしました。下の層を消すか隠すと、これだけを素材に続けられます。');
+};
+
+/* ---------------- start ---------------- */
+setTool('move'); fitPreview(); panels(); commit(); req();
+window.__tsugime = { S, ui, E, load, commit, panels, req, renderNow: () => { pending = false; draw(); }, addSourceAsLayer, stateText, renderFull, setTool, size: () => [W, H] };
+}
