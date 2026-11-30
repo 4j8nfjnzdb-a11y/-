@@ -1,0 +1,28 @@
+<div class="app">
+  <header class="top">
+    <h1><span class="ttl">仕掛</span><span class="nm">SHIKAKE</span></h1>
+    <p>写真を切って貼るための装置の素描です。どの装置も、絵画・写真・カットアップの仕事から取った一つの制約で動きます。動かすのはフェーダーだけ。散らばり方は乱数ではなく、円周率の桁や数列、画像自身の数で決まり、その数を画面に出します。動かさなければ絵は止まっています。</p>
+  </header>
+  <div class="srcRow">
+    <div class="slots" id="slots"></div>
+    <div class="bounce"><span>いまの結果を</span><button class="btn small" type="button" data-bounce="0">A に</button><button class="btn small" type="button" data-bounce="1">B に</button><button class="btn small" type="button" data-bounce="2">C に</button></div>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="装置"></nav>
+  <main class="main">
+    <section class="mat" aria-label="紙">
+      <div class="stage" id="stage">
+        <canvas id="cv" width="1200" height="900"></canvas>
+        <div class="empty" id="empty"><b>写真を A と B に</b><p>二枚あると、切って貼る相手ができます。C は三つ目の素材として、いくつかの装置で使います。ここにドロップしても入ります。</p>
+          <div class="row"><button class="btn ink" type="button" data-pick="0">A を入れる</button><button class="btn" type="button" data-pick="1">B を入れる</button></div></div>
+      </div>
+      <div class="readout" id="readout" aria-live="polite"></div>
+    </section>
+    <section class="desk" aria-label="装置">
+      <div class="card" id="card"></div>
+    </section>
+  </main>
+  <footer><span>フェーダーは上下にドラッグ、矢印キー、ダブルクリックで初期値。「走」を押すと、そのフェーダーが一目盛りずつ進み続けます。</span></footer>
+  <input type="file" id="file0" accept="image/*,video/*" hidden>
+  <input type="file" id="file1" accept="image/*,video/*" hidden>
+  <input type="file" id="file2" accept="image/*,video/*" hidden>
+</div>

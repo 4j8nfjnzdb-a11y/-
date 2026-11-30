@@ -1,0 +1,665 @@
+<title>仕掛 Shikake</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Antique&family=BIZ+UDPGothic:wght@400;700&family=Barlow+Condensed:wght@500;600&display=swap">
+<style>
+/* Layout: a self-healing cutting mat. The sheet lies on the green mat at the
+   left (on top, sticky, on phones) with its numbers underneath; the device's
+   lineage, its constraint and its row of vertical faders sit on a grey board
+   at the right. Deliberately single-theme: the mat is the subject's own
+   ground, and the pictures are judged on it. */
+:root{
+  --mat:#2f5a46; --mat-line:rgba(230,240,232,.13); --mat-ink:#e7efe9; --mat-dim:#a9c2b5;
+  --board:#d6d4cf; --panel:#ecebe7; --ink:#191a19; --dim:#55575a; --faint:#85878a; --line:rgba(25,26,25,.16);
+  --cut:#e2412a;
+  --f-disp:"Zen Antique","Hiragino Mincho ProN","Yu Mincho",serif;
+  --f-body:"BIZ UDPGothic","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+  --f-num:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--board);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.55;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--cut);outline-offset:2px}
+.app{max-width:1600px;margin:0 auto;padding-left:max(16px, env(safe-area-inset-left,0px));padding-right:max(16px, env(safe-area-inset-right,0px));padding-block:14px 36px;display:flex;flex-direction:column;gap:12px}
+.top{display:flex;align-items:flex-end;gap:8px 22px;flex-wrap:wrap}
+.top h1{margin:0;display:flex;align-items:baseline;gap:10px;line-height:1}
+.top .ttl{font-family:var(--f-disp);font-weight:400;font-size:clamp(38px,5.5vw,56px)}
+.top .nm{font-family:var(--f-num);font-weight:600;font-size:15px;letter-spacing:.42em;color:var(--dim)}
+.top p{margin:0;color:var(--dim);max-width:74ch;min-width:0;flex:1 1 320px;text-wrap:pretty;font-size:13px}
+.srcRow{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.slots{display:grid;grid-template-columns:repeat(3,minmax(0,92px));gap:8px}
+.slot{display:flex;flex-direction:column;gap:2px;min-width:0}
+.drop{position:relative;aspect-ratio:4/3;width:100%;border-radius:2px;border:1px dashed var(--faint);background:var(--panel);overflow:hidden;display:flex;align-items:center;justify-content:center;padding:0;color:var(--faint);font-size:11px}
+.drop.full{border-style:solid;border-color:var(--dim)}
+.drop.on{border:2px solid var(--cut)}
+.drop img,.drop video,.drop canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.drop .ltr{position:absolute;left:5px;top:1px;z-index:1;font-family:var(--f-num);font-weight:600;font-size:15px;color:#fff;text-shadow:0 1px 3px #000}
+.slot .meta{display:flex;gap:4px;font-size:10.5px;color:var(--faint);min-width:0}
+.slot .meta span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.slot .x{border:0;background:none;color:var(--faint);padding:0;font-size:10.5px;text-decoration:underline}
+.bounce{display:flex;gap:4px;align-items:center;font-size:12px;color:var(--dim);flex-wrap:wrap}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:2px solid var(--ink);padding-bottom:0}
+.tabs button{border:1px solid var(--line);border-bottom:0;background:var(--panel);padding:6px 12px 5px;border-radius:3px 3px 0 0;font-size:13.5px;display:flex;align-items:baseline;gap:6px}
+.tabs button i{font-style:normal;font-family:var(--f-num);font-weight:600;color:var(--faint)}
+.tabs button[aria-selected="true"]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.tabs button[aria-selected="true"] i{color:var(--cut)}
+
+.main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:18px;align-items:start}
+@media (max-width:1000px){.main{grid-template-columns:minmax(0,1fr)}}
+.mat{background:var(--mat);background-image:linear-gradient(var(--mat-line) 1px,transparent 1px),linear-gradient(90deg,var(--mat-line) 1px,transparent 1px);background-size:24px 24px;border-radius:4px;padding:18px;display:flex;flex-direction:column;gap:10px;min-width:0;--maxh:calc(100vh - 260px)}
+@media (min-width:1001px) and (min-height:640px){.mat{position:sticky;top:calc(env(safe-area-inset-top,0px) + 10px)}}
+@media (max-width:1000px){
+  .mat{position:sticky;top:env(safe-area-inset-top,0px);z-index:6;padding:10px;--maxh:34vh;border-radius:0 0 4px 4px}
+  body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--mat)}
+}
+.stage{position:relative;display:flex;justify-content:center;align-items:center;min-height:160px}
+#cv{display:block;max-width:100%;width:min(100%, calc(var(--maxh) * var(--asp,1.333)));height:auto;background:#fff;box-shadow:0 2px 0 rgba(0,0,0,.25),0 10px 24px rgba(0,0,0,.3)}
+.stage:not(.loaded) #cv{visibility:hidden}
+.empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;text-align:center;color:var(--mat-dim)}
+.empty b{font-family:var(--f-disp);font-weight:400;font-size:clamp(22px,3vw,30px);color:var(--mat-ink)}
+.empty p{margin:0;max-width:42ch;font-size:13px;text-wrap:pretty}
+.stage.on #cv,.stage.on .empty{outline:2px dashed var(--cut);outline-offset:4px}
+.readout{font-family:var(--f-num);font-size:15px;line-height:1.35;color:var(--mat-ink);letter-spacing:.02em;min-height:2.7em;word-break:break-all;font-variant-numeric:tabular-nums}
+.readout div:nth-child(2){color:var(--mat-dim)}
+@media (max-width:1000px){.readout{font-size:13px;min-height:0}}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px 12px;border-radius:3px;border:1px solid rgba(25,26,25,.3);background:var(--panel);font-size:13px;line-height:1.25;white-space:nowrap}
+.btn:hover{border-color:var(--ink)}
+.btn.ink{background:var(--ink);color:var(--panel);border-color:transparent}
+.btn.small{padding:3px 8px;font-size:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+
+.desk{min-width:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.card h2{margin:0;font-family:var(--f-disp);font-weight:400;font-size:26px;line-height:1.1}
+.card .from,.card .rule{margin:0;font-size:12.5px;text-wrap:pretty}
+.card .from{color:var(--dim)}
+.card .from b,.card .rule b{font-weight:700;color:var(--ink);margin-right:6px}
+.card .rule{padding:8px 10px;border-left:3px solid var(--cut);background:#f7f6f3}
+.faders{display:flex;gap:6px;overflow-x:auto;padding:4px 2px 6px}
+.fd{display:flex;flex-direction:column;align-items:center;gap:4px;flex:0 0 62px}
+.fd output{font-family:var(--f-num);font-weight:600;font-size:17px;font-variant-numeric:tabular-nums;min-height:1.2em}
+.slot2{position:relative;width:30px;height:150px;border-radius:3px;background:repeating-linear-gradient(0deg,transparent 0 14px,rgba(25,26,25,.12) 14px 15px),#dcdad5;box-shadow:inset 0 1px 3px rgba(0,0,0,.3);touch-action:none;cursor:ns-resize}
+.slot2::before{content:"";position:absolute;left:50%;top:6px;bottom:6px;width:2px;margin-left:-1px;background:#9a988f}
+.slot2 i{position:absolute;left:-5px;right:-5px;height:20px;margin-top:-10px;top:calc((1 - var(--v,0)) * (100% - 12px) + 6px);border-radius:3px;background:linear-gradient(#3a3b3c,#1d1e1f);box-shadow:0 2px 3px rgba(0,0,0,.4)}
+.slot2 i::after{content:"";position:absolute;left:3px;right:3px;top:9px;height:2px;background:var(--cut)}
+.fd label{font-size:11px;line-height:1.25;color:var(--dim);text-align:center;width:100%}
+.fd .sweep{border:1px solid var(--line);background:var(--panel);border-radius:3px;font-size:11px;padding:0 6px;line-height:1.6}
+.fd .sweep[aria-pressed="true"]{background:var(--cut);color:#fff;border-color:transparent}
+.choices{display:flex;flex-direction:column;gap:8px}
+.ch{display:grid;grid-template-columns:7em minmax(0,1fr);gap:8px;align-items:start}
+.ch > span{font-size:12px;color:var(--dim);padding-top:3px}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button{padding:3px 8px;border-radius:3px;border:1px solid var(--line);background:#f7f6f3;font-size:12px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--panel);border-color:transparent}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+footer{font-size:11.5px;color:var(--dim)}
+
+</style>
+<div class="app">
+  <header class="top">
+    <h1><span class="ttl">仕掛</span><span class="nm">SHIKAKE</span></h1>
+    <p>写真を切って貼るための装置の素描です。どの装置も、絵画・写真・カットアップの仕事から取った一つの制約で動きます。動かすのはフェーダーだけ。散らばり方は乱数ではなく、円周率の桁や数列、画像自身の数で決まり、その数を画面に出します。動かさなければ絵は止まっています。</p>
+  </header>
+  <div class="srcRow">
+    <div class="slots" id="slots"></div>
+    <div class="bounce"><span>いまの結果を</span><button class="btn small" type="button" data-bounce="0">A に</button><button class="btn small" type="button" data-bounce="1">B に</button><button class="btn small" type="button" data-bounce="2">C に</button></div>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="装置"></nav>
+  <main class="main">
+    <section class="mat" aria-label="紙">
+      <div class="stage" id="stage">
+        <canvas id="cv" width="1200" height="900"></canvas>
+        <div class="empty" id="empty"><b>写真を A と B に</b><p>二枚あると、切って貼る相手ができます。C は三つ目の素材として、いくつかの装置で使います。ここにドロップしても入ります。</p>
+          <div class="row"><button class="btn ink" type="button" data-pick="0">A を入れる</button><button class="btn" type="button" data-pick="1">B を入れる</button></div></div>
+      </div>
+      <div class="readout" id="readout" aria-live="polite"></div>
+    </section>
+    <section class="desk" aria-label="装置">
+      <div class="card" id="card"></div>
+    </section>
+  </main>
+  <footer><span>フェーダーは上下にドラッグ、矢印キー、ダブルクリックで初期値。「走」を押すと、そのフェーダーが一目盛りずつ進み続けます。</span></footer>
+  <input type="file" id="file0" accept="image/*,video/*" hidden>
+  <input type="file" id="file1" accept="image/*,video/*" hidden>
+  <input type="file" id="file2" accept="image/*,video/*" hidden>
+</div>
+
+<script>
+// Shikake numbers: where the decisions come from instead of a random generator.
+// Digits of π, e, √2 and φ (exact, computed with BigInt), Champernowne's
+// counting string, the Thue–Morse and Fibonacci words, primes, a
+// low-discrepancy sequence, the Hilbert curve, and permutations of four.
+// Everything here is deterministic: the same numbers give the same picture.
+
+function ShikakeNumbers() {
+  const cache = {};
+  // fixed-point arctan(1/x) * 10^n (Machin)
+  function atanInv(x, one) { const xx = x * x; let term = one / x, sum = term, k = 1n, sign = -1n; while (term !== 0n) { term /= xx; const t = term / (2n * k + 1n); if (t === 0n) break; sum += sign * t; sign = -sign; k++; } return sum; }
+  function isqrt(n) { if (n < 2n) return n; let x = BigInt(Math.floor(Math.sqrt(Number(n.toString().slice(0, 15))))) * 10n ** BigInt(Math.max(0, Math.floor((n.toString().length - 15) / 2))); if (x === 0n) x = 1n; for (;;) { const y = (x + n / x) >> 1n; if (y >= x - 1n && y <= x + 1n) { let r = y; while (r * r > n) r--; while ((r + 1n) * (r + 1n) <= n) r++; return r; } x = y; } }
+  function digits(name, n) {
+    const key = name + ':' + n; if (cache[key]) return cache[key];
+    for (const k in cache) if (k.startsWith(name + ':') && +k.split(':')[1] >= n) return cache[k].slice(0, n);
+    const g = 12n, N = BigInt(n) + g, one = 10n ** N;
+    let v;
+    if (name === 'pi') v = 4n * (4n * atanInv(5n, one) - atanInv(239n, one));
+    else if (name === 'e') { v = 0n; let t = one, k = 1n; while (t !== 0n) { v += t; t /= k; k++; } }
+    else if (name === 'sqrt2') v = isqrt(2n * one * one);
+    else if (name === 'phi') v = (one + isqrt(5n * one * one)) / 2n;
+    const s = v.toString();
+    const out = new Uint8Array(n); for (let i = 0; i < n; i++) out[i] = s.charCodeAt(i) - 48;
+    cache[key] = out; return out;
+  }
+  const popcount = (x) => { let c = 0; while (x) { c += x & 1; x >>>= 1; } return c; };
+  const PHI = (1 + Math.sqrt(5)) / 2;
+  let sieve = null;
+  function isPrime(n) { if (!sieve || sieve.length <= n) { const m = Math.max(n + 1, 20000), s = new Uint8Array(m).fill(1); s[0] = s[1] = 0; for (let i = 2; i * i < m; i++) if (s[i]) for (let j = i * i; j < m; j += i) s[j] = 0; sieve = s; } return sieve[n] === 1; }
+  function champernowne(n) { let s = ''; for (let k = 0; s.length < n; k++) s += k; return Uint8Array.from(s.slice(0, n), (c) => c.charCodeAt(0) - 48); }
+
+  // a stream of n values 0..9 (or 0/1 for the binary words) from a named source
+  const STREAMS = [['pi', '円周率 π'], ['e', 'ネイピア数 e'], ['sqrt2', '√2'], ['phi', '黄金比 φ'], ['champ', 'チャンパーノウン数'], ['thue', 'トゥエ＝モース列'], ['fib', 'フィボナッチ語'], ['prime', '素数かどうか'], ['image', '画像自身の明暗']];
+  function stream(name, n, offset = 0, img = null) {
+    const m = n + offset;
+    let a;
+    if (['pi', 'e', 'sqrt2', 'phi'].includes(name)) a = digits(name, m + 1).slice(1);
+    else if (name === 'champ') a = champernowne(m);
+    else if (name === 'thue') a = Uint8Array.from({ length: m }, (_, i) => popcount(i) & 1);
+    else if (name === 'fib') a = Uint8Array.from({ length: m }, (_, i) => 2 + Math.floor((i + 1) * PHI) - Math.floor((i + 2) * PHI) === 0 ? 0 : 1);
+    else if (name === 'prime') a = Uint8Array.from({ length: m }, (_, i) => isPrime(i + 1) ? 1 : 0);
+    else if (name === 'image' && img) a = Uint8Array.from({ length: m }, (_, i) => Math.min(9, Math.floor(img[i % img.length] * 10)));
+    else a = new Uint8Array(m);
+    return a.slice(offset, offset + n);
+  }
+  const binary = (name) => name === 'thue' || name === 'fib' || name === 'prime';
+
+  // the order in which cells of a cols x rows grid are read
+  const ORDERS = [['rows', '行（左→右）'], ['snake', '蛇行'], ['cols', '列（上→下）'], ['diag', '斜め'], ['hilbert', 'ヒルベルト曲線']];
+  function hilbertD2xy(n, d) { let rx, ry, t = d, x = 0, y = 0; for (let s = 1; s < n; s *= 2) { rx = 1 & (t / 2); ry = 1 & (t ^ rx); if (ry === 0) { if (rx === 1) { x = s - 1 - x; y = s - 1 - y; } const tmp = x; x = y; y = tmp; } x += s * rx; y += s * ry; t = Math.floor(t / 4); } return [x, y]; }
+  function order(name, cols, rows) {
+    const out = [];
+    if (name === 'snake') for (let y = 0; y < rows; y++) for (let k = 0; k < cols; k++) out.push([y % 2 ? cols - 1 - k : k, y]);
+    else if (name === 'cols') for (let x = 0; x < cols; x++) for (let y = 0; y < rows; y++) out.push([x, y]);
+    else if (name === 'diag') for (let s = 0; s < cols + rows - 1; s++) for (let y = 0; y < rows; y++) { const x = s - y; if (x >= 0 && x < cols) out.push([x, y]); }
+    else if (name === 'hilbert') { let n = 1; while (n < Math.max(cols, rows)) n *= 2; for (let d = 0; d < n * n; d++) { const [x, y] = hilbertD2xy(n, d); if (x < cols && y < rows) out.push([x, y]); } }
+    else for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) out.push([x, y]);
+    return out;
+  }
+
+  // R2 low-discrepancy sequence: evenly spread, never random
+  const G = 1.32471795724474602596;
+  const r2 = (i) => [(.5 + i / G) % 1, (.5 + i / (G * G)) % 1];
+  const frac = (x) => x - Math.floor(x);
+
+  // the 24 orderings of four quadrants, as images of positions 0..3 (TL, TR, BL, BR)
+  const PERMS = [];
+  (function gen(a, rest) { if (!rest.length) { PERMS.push(a); return; } rest.forEach((v, i) => gen([...a, v], rest.filter((_, j) => j !== i))); })([], [0, 1, 2, 3]);
+  const permName = (p) => '1234→' + p.map((v) => v + 1).join('');
+
+  return { digits, stream, STREAMS, binary, order, ORDERS, hilbertD2xy, r2, frac, PERMS, permName, isPrime, PHI };
+}
+if (typeof module !== 'undefined') module.exports = ShikakeNumbers;
+
+// Shikake devices: six sketches of apparatus for cutting and laying pictures,
+// each built on one constraint taken from painting, photography or the cut-up,
+// each driven only by faders and by numbers that are shown.
+//
+// L = { W, H, A, B, C (canvases fitted to W x H), lum: { A, B, C } (Float32,
+// half resolution, lw x lh) }. Every render is deterministic: the same fader
+// values give the same picture, so nothing moves unless a fader does.
+
+function ShikakeDevices(N) {
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const F = (id, n, min, max, step, d, fmt) => ({ id, n, min, max, step, d, fmt });
+  const Ch = (id, n, opts, d) => ({ id, n, opts, d });
+  const src = (L, k) => (k === 'B' ? L.B : k === 'C' ? L.C : L.A);
+  function lumAt(L, k, x, y) { const a = L.lum[k]; if (!a) return .5; const lx = clamp(Math.round(x / L.W * (L.lw - 1)), 0, L.lw - 1), ly = clamp(Math.round(y / L.H * (L.lh - 1)), 0, L.lh - 1); return a[ly * L.lw + lx]; }
+  function mulberry(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+  // 1 ---------------------------------------------------------------------
+  // Burroughs/Gysin: cut a page across the middle both ways, rearrange the
+  // four. Constraint here: one rule for the four quarters, applied at every
+  // scale at once (and optionally trading coarse for fine digits). Applying it
+  // again and again must eventually give the page back; the period is shown.
+  function cutupMap(d, perm, turn) {
+    const n = 1 << d, total = n * n, dest = new Int32Array(total);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const q = [];
+      for (let l = d - 1; l >= 0; l--) q.push(((x >> l) & 1) | (((y >> l) & 1) << 1));
+      const p = q.map((v) => perm[v]);
+      const r = p.map((_, i) => p[(i + turn) % d]);
+      let nx = 0, ny = 0; for (const v of r) { nx = (nx << 1) | (v & 1); ny = (ny << 1) | (v >> 1); }
+      dest[y * n + x] = ny * n + nx;
+    }
+    return dest;
+  }
+  function period(dest) {
+    const seen = new Uint8Array(dest.length); let lcm = 1;
+    const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+    for (let i = 0; i < dest.length; i++) { if (seen[i]) continue; let len = 0, j = i; while (!seen[j]) { seen[j] = 1; j = dest[j]; len++; } lcm = lcm / gcd(lcm, len) * len; if (lcm > 1e9) return Infinity; }
+    return lcm;
+  }
+  const cutup = {
+    id: 'cutup', k: '十字切り', from: 'Burroughs と Gysin のカットアップ：頁を縦横の十字で四つに切り、並べ替えて新しい頁にする。',
+    rule: '四つの並べ替え規則を一つだけ選び、それを大きい升から小さい升まで同時に当てはめる。「桁回し」で大きさの階層を入れ替える。何回か繰り返すと、必ず元の頁に戻る。',
+    faders: [F('depth', '深さ', 1, 6, 1, 3), F('rule', '規則', 0, 23, 1, 9), F('turn', '桁回し', 0, 5, 1, 0), F('times', '回数', 0, 36, 1, 1), F('mixB', 'B を差す層', 0, 6, 1, 0), F('gap', '切り代', 0, 8, 1, 1)],
+    choices: [],
+    render(ctx, L, p, info) {
+      const d = p.depth, n = 1 << d, perm = N.PERMS[p.rule], turn = p.turn % d;
+      const once = cutupMap(d, perm, turn), per = period(once);
+      let dest = Int32Array.from({ length: n * n }, (_, i) => i);
+      for (let k = 0; k < p.times; k++) dest = dest.map((v) => once[v]);
+      ctx.fillStyle = '#111'; ctx.fillRect(0, 0, L.W, L.H);
+      const tw = L.W / n, th = L.H / n, g = p.gap;
+      for (let i = 0; i < n * n; i++) {
+        const sx = i % n, sy = Math.floor(i / n), j = dest[i], dx = j % n, dy = Math.floor(j / n);
+        let useB = false;
+        if (p.mixB > 0 && p.mixB <= d) { const l = d - p.mixB; useB = (((sx >> l) & 1) | (((sy >> l) & 1) << 1)) === 0; }
+        ctx.drawImage(useB ? L.B : L.A, sx * tw, sy * th, tw, th, dx * tw + g / 2, dy * th + g / 2, Math.max(1, tw - g), Math.max(1, th - g));
+      }
+      info.push(`規則 ${N.permName(perm)}　升 ${n}×${n}`, `一回の操作の周期：${per} 回で元に戻る　（いま ${p.times % per} / ${per}）`);
+    },
+  };
+
+  // 2 ---------------------------------------------------------------------
+  // Arp & Taeuber, Morellet's telephone directory, OuPeinPo's equal measure.
+  // Constraint: which picture fills a cell is decided by an outside stream
+  // of numbers read along a path; the painter only chooses the stream, the
+  // path and where to start reading. "Equal" forces equal counts.
+  const stream = {
+    id: 'stream', k: '数の流れ', from: 'Arp と Taeuber「偶然の法則による正方形」、Morellet が電話帳の数の偶奇で 4 万の升を塗り分けた絵、OuPeinPo の「色を同じ量に」。',
+    rule: '升に入る絵を決めるのは数だけ。数の源と、升を読む道筋と、読み始める桁を選ぶ。「等量」にすると、どの素材もちょうど同じ升数になる。',
+    faders: [F('cols', '升（横）', 4, 96, 1, 24), F('offset', '読み始め', 0, 2000, 1, 0), F('k', '素材の数', 2, 4, 1, 2), F('shift', '中身のずれ', 0, 100, 1, 0)],
+    choices: [Ch('stream', '数の源', N.STREAMS, 'pi'), Ch('order', '読む道筋', N.ORDERS, 'rows'), Ch('equal', '量', [['free', 'そのまま'], ['equal', '等量']], 'free')],
+    render(ctx, L, p, info) {
+      const cols = p.cols, rows = Math.max(1, Math.round(cols * L.H / L.W)), cw = L.W / cols, ch = L.H / rows;
+      const path = N.order(p.order, cols, rows), total = path.length, k = p.k;
+      let img = null;
+      if (p.stream === 'image') img = path.map(([x, y]) => lumAt(L, 'A', (x + .5) * cw, (y + .5) * ch));
+      const s = N.stream(p.stream, total, p.offset, img);
+      const quota = Array.from({ length: k }, (_, i) => Math.floor(total / k) + (i < total % k ? 1 : 0)), used = new Array(k).fill(0);
+      const layers = [L.A, L.B, L.C, null];
+      ctx.fillStyle = '#efeae0'; ctx.fillRect(0, 0, L.W, L.H);
+      path.forEach(([x, y], i) => {
+        let v = s[i] % k;
+        if (p.equal === 'equal') { let t = 0; while (used[v] >= quota[v] && t < k) { v = (v + 1) % k; t++; } }
+        used[v]++;
+        const lay = k === 4 && v === 3 ? null : layers[v];
+        if (!lay) return;
+        const off = (s[i] / 9 - .5) * 2 * p.shift / 100 * cw * 2;
+        ctx.drawImage(lay, clamp(x * cw + off, 0, L.W - cw), y * ch, cw, ch, x * cw, y * ch, cw + .5, ch + .5);
+      });
+      const names = ['A', 'B', 'C', '紙'];
+      info.push(`使った数：${Array.from(s.slice(0, 60)).join('')}${total > 60 ? '…' : ''}`, `升 ${total}：` + used.map((u, i) => `${names[i]} ${u}`).join('　'));
+    },
+  };
+
+  // 3 ---------------------------------------------------------------------
+  // Duchamp, 3 Standard Stoppages: a metre of thread dropped from a metre
+  // became a new unit of length. Constraint: every cut is a copy of one
+  // fallen ruler, laid end to end; the ruler is fixed once dropped ("canned
+  // chance"), or taken from one row of the photograph's own light.
+  function ruler(p, L) {
+    const pts = [];
+    if (p.origin === 'row') {
+      const y = p.row / 100 * (L.H - 1), n = 160; let m = 0; const v = [];
+      for (let i = 0; i < n; i++) { const l = lumAt(L, 'A', i / (n - 1) * (L.W - 1), y); v.push(l); m += l / n; }
+      v.forEach((l, i) => pts.push([i / (n - 1), (l - m) * p.wiggle / 100 * .5]));
+    } else {
+      const rnd = mulberry(p.drop * 7919 + 13), n = 200; let a = (rnd() - .5) * .3, x = 0, y = 0, va = 0;
+      pts.push([0, 0]);
+      for (let i = 0; i < n; i++) { va = va * .9 + (rnd() - .5) * .22 * p.wiggle / 100; a = a * .97 + va; x += Math.cos(a) / n; y += Math.sin(a) / n; pts.push([x, y]); }
+    }
+    return pts;
+  }
+  const SPACING = [['even', '等間隔'], ['golden', '黄金比で詰める'], ['fib', 'フィボナッチ'], ['pi', 'π の桁']];
+  const ALT = [['alt', '交互'], ['thue', 'トゥエ＝モース'], ['pi', 'π の偶奇'], ['a', 'A だけ']];
+  const stoppage = {
+    id: 'stoppage', k: '落ちた定規', from: 'Duchamp「3 つの停止原器」：1m の糸を 1m の高さから落とし、その曲線を新しい長さの単位（定規）にした。',
+    rule: '切る線はすべて一本の定規の写し。定規は一度落としたら変えない（落とし番号で呼び出す）。写真の一行の明暗から定規を作ることもできる。帯ごとのずれは数で決まる。',
+    faders: [F('cuts', '本数', 1, 24, 1, 7), F('angle', '角度', 0, 180, 1, 8, (v) => v + '°'), F('drop', '落とし番号', 1, 500, 1, 3), F('row', '写真の行', 0, 100, 1, 50, (v) => v + '%'), F('wiggle', 'たわみ', 0, 100, 1, 55), F('shift', 'ずれ', 0, 100, 1, 30)],
+    choices: [Ch('origin', '定規の出どころ', [['drop', '落とした糸'], ['row', '写真の一行']], 'drop'), Ch('spacing', '並べ方', SPACING, 'golden'), Ch('alt', 'A と B', ALT, 'thue')],
+    render(ctx, L, p, info) {
+      const unit = ruler(p, L), span = unit[unit.length - 1][0] - unit[0][0], drop = unit[unit.length - 1][1] - unit[0][1];
+      const th = p.angle * Math.PI / 180, c = Math.cos(th), s = Math.sin(th), D = Math.hypot(L.W, L.H), cx = L.W / 2, cy = L.H / 2;
+      // lay copies of the unit end to end across the diagonal, in units of the frame width
+      const line = []; let ox = -D / L.W / 2 - span, oy = 0;
+      while (ox < D / L.W / 2 + span) { for (const [x, y] of unit) line.push([ox + x - unit[0][0], oy + y - unit[0][1]]); ox += span; oy += drop; }
+      const yMean = line.reduce((a, q) => a + q[1], 0) / line.length;
+      const K = p.cuts, pos = [];
+      const pi = N.stream('pi', K + 1);
+      if (p.spacing === 'golden') { for (let i = 0; i < K; i++) pos.push(N.frac((i + 1) * N.PHI)); pos.sort((a, b) => a - b); }
+      else if (p.spacing === 'fib') { const f = [1, 1]; while (f.length < K) f.push(f[f.length - 1] + f[f.length - 2]); let acc = 0; const tot = f.slice(0, K).reduce((a, b) => a + b, 0) + 1; for (let i = 0; i < K; i++) { acc += f[i]; pos.push(acc / tot); } }
+      else if (p.spacing === 'pi') { let acc = 0; const w = Array.from(pi.slice(0, K + 1), (v) => v + 1), tot = w.reduce((a, b) => a + b, 0); for (let i = 0; i < K; i++) { acc += w[i]; pos.push(acc / tot); } }
+      else for (let i = 0; i < K; i++) pos.push((i + 1) / (K + 1));
+      const toXY = (u, v) => [cx + (u * c - v * s), cy + (u * s + v * c)];
+      const curve = (t) => line.map(([x, y]) => toXY(x * L.W, (y - yMean) * L.W + (t - .5) * D));
+      const cut = [null, ...pos.map(curve), null];
+      const tm = (i) => { let x = i, b = 0; while (x) { b ^= x & 1; x >>= 1; } return b; };
+      const digits = N.stream('pi', K + 2, 7);
+      ctx.drawImage(L.A, 0, 0);
+      for (let j = 0; j <= K; j++) {
+        const useB = p.alt === 'alt' ? j % 2 === 1 : p.alt === 'thue' ? tm(j) === 1 : p.alt === 'pi' ? digits[j] % 2 === 1 : false;
+        const shift = (digits[j] / 9 - .5) * 2 * p.shift / 100 * L.W * .35;
+        ctx.save(); ctx.beginPath();
+        const top = cut[j] || line.map(([x]) => toXY(x * L.W, -D)), bot = cut[j + 1] || line.map(([x]) => toXY(x * L.W, D));
+        top.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        for (let i = bot.length - 1; i >= 0; i--) ctx.lineTo(bot[i][0], bot[i][1]);
+        ctx.closePath(); ctx.clip();
+        ctx.drawImage(useB ? L.B : L.A, shift * c, shift * s);
+        ctx.restore();
+      }
+      ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 1;
+      for (const k of cut) if (k) { ctx.beginPath(); k.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); }
+      info.push(`定規：長さ 1 の線が、横に ${span.toFixed(3)} だけ届く${p.origin === 'row' ? `（写真の ${p.row}% の行から）` : `（落とし番号 ${p.drop}）`}`, `切り口 ${K} 本、帯 ${K + 1} 枚、定規の写し ${Math.round(line.length / unit.length)} 本ぶん`);
+    },
+  };
+
+  // 4 ---------------------------------------------------------------------
+  // Nees, "Schotter"; Molnar's "1% disorder". Constraint: disorder is only a
+  // function of place (along one direction, with a chosen curve); how each
+  // piece is disturbed comes from a low-discrepancy sequence, so the
+  // disturbance is spread evenly and is the same every time.
+  const disorder = {
+    id: 'disorder', k: '乱れの勾配', from: 'Nees「Schotter」（下へ行くほど正方形が崩れる）、Molnar の「1% の無秩序」。',
+    rule: '乱れは場所だけで決まる。ある向きに進むほど、決めた曲線で強くなる。各片の回り方とずれ方は乱数でなく、均等に散らばる数列（R2）から配る。「乱す割合」を下げると、選ばれた片だけが乱れる。',
+    faders: [F('cols', '片（横）', 4, 60, 1, 16), F('amount', '乱れ', 0, 100, 1, 60), F('curve', '曲がり', 25, 400, 1, 160, (v) => (v / 100).toFixed(2)), F('axis', '向き', 0, 359, 1, 90, (v) => v + '°'), F('frac', '乱す割合', 1, 100, 1, 100, (v) => v + '%')],
+    choices: [Ch('under', '下に敷く', [['B', 'B'], ['paper', '紙'], ['black', '黒']], 'B')],
+    render(ctx, L, p, info) {
+      const cols = p.cols, rows = Math.max(1, Math.round(cols * L.H / L.W)), tw = L.W / cols, th = L.H / rows;
+      if (p.under === 'B') ctx.drawImage(L.B, 0, 0); else { ctx.fillStyle = p.under === 'black' ? '#0c0c0c' : '#efeae0'; ctx.fillRect(0, 0, L.W, L.H); }
+      const a = p.axis * Math.PI / 180, ax = Math.cos(a), ay = Math.sin(a);
+      const proj = (x, y) => ((x / L.W - .5) * ax + (y / L.H - .5) * ay) / (Math.abs(ax) * .5 + Math.abs(ay) * .5) * .5 + .5;
+      const tiles = [];
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+        const i = y * cols + x, t = clamp(proj((x + .5) * tw, (y + .5) * th), 0, 1);
+        let D = p.amount / 100 * Math.pow(t, p.curve / 100);
+        if (p.frac < 100) D = N.frac((i + 1) * N.PHI) < p.frac / 100 ? p.amount / 100 : 0;
+        tiles.push({ x, y, i, D });
+      }
+      tiles.sort((u, v) => u.D - v.D);
+      let moved = 0;
+      for (const q of tiles) {
+        const [u, v] = N.r2(q.i), w = N.frac(u * 7.13 + v * 3.7);
+        const rot = q.D * (u - .5) * 1.8, dx = q.D * (v - .5) * tw * 2.4, dy = q.D * (w - .5) * th * 2.4;
+        if (q.D > .001) moved++;
+        ctx.save(); ctx.translate((q.x + .5) * tw + dx, (q.y + .5) * th + dy); ctx.rotate(rot);
+        ctx.drawImage(L.A, q.x * tw, q.y * th, tw, th, -tw / 2, -th / 2, tw + .5, th + .5);
+        ctx.restore();
+      }
+      info.push(`片 ${tiles.length} 枚のうち、乱れたもの ${moved} 枚`, p.frac < 100 ? `乱す片は ⌊(i+1)φ⌋ の端数が ${p.frac}% 未満のもの` : `乱れ = ${(p.amount / 100).toFixed(2)} × 位置^${(p.curve / 100).toFixed(2)}`);
+    },
+  };
+
+  // 5 ---------------------------------------------------------------------
+  // Stezaker: "maybe just one cut"; OuPeinPo's constraints by edges.
+  // Constraint: only straight cuts; across every seam, B slides along the cut
+  // to where its light continues A's best (the offset is computed).
+  // how well B's light continues A's across a seam: normalised correlation of
+  // the two profiles running along the cut, so structure must line up (two
+  // flat stretches do not count as a match)
+  function matchOffset(L, ox, oy, tx, ty, nx, ny, half, R) {
+    const step = 4, side = 3, S = [];
+    for (let s = -half; s <= half; s += step) { const x = ox + tx * s - nx * side, y = oy + ty * s - ny * side; if (x >= 0 && y >= 0 && x < L.W && y < L.H) S.push([s, lumAt(L, 'A', x, y)]); }
+    let best = 0, bestC = -2;
+    for (let o = -R; o <= R; o += 2) {
+      let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+      for (const [s, a] of S) { const x = ox + tx * (s + o) + nx * side, y = oy + ty * (s + o) + ny * side; if (x < 0 || y < 0 || x >= L.W || y >= L.H) continue; const b = lumAt(L, 'B', x, y); n++; sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b; }
+      if (n < 16) continue;
+      const va = saa - sa * sa / n, vb = sbb - sb * sb / n; if (va < 1e-4 * n || vb < 1e-4 * n) continue;
+      const c = (sab - sa * sb / n) / Math.sqrt(va * vb) - Math.abs(o) / R * .02;
+      if (c > bestC) { bestC = c; best = o; }
+    }
+    return [best, bestC];
+  }
+  const onecut = {
+    id: 'onecut', k: '一刀', from: 'Stezaker の「理想は、たった一つの切り込み」。目や歯を合わせて二枚をつなぐコラージュ。OuPeinPo の「縁による制約」。',
+    rule: '切るのは直線だけ。切り口の向こうは B。B は切り口に沿って滑り、切り口の手前と向こうの明暗の起伏が最もよく揃う位置で止まる（正規化相互相関）。そのずらし量は計算で決まる。',
+    faders: [F('cuts', '切り込み', 1, 9, 1, 1), F('angle', '角度', 0, 180, 1, 78, (v) => v + '°'), F('pos', '位置', 0, 100, 1, 50, (v) => v + '%'), F('gap', '間隔', 2, 60, 1, 18, (v) => v + '%'), F('match', '合わせ', 0, 100, 1, 100, (v) => v + '%'), F('nudge', '手のずらし', -100, 100, 1, 0)],
+    choices: [],
+    render(ctx, L, p, info) {
+      const th = p.angle * Math.PI / 180, tx = Math.cos(th), ty = Math.sin(th), nx = -ty, ny = tx, D = Math.hypot(L.W, L.H), cx = L.W / 2, cy = L.H / 2;
+      const K = p.cuts, gap = p.gap / 100 * D * .5, base = (p.pos / 100 - .5) * D * .6;
+      const lines = Array.from({ length: K }, (_, i) => base + (i - (K - 1) / 2) * gap);
+      ctx.drawImage(L.A, 0, 0);
+      const notes = [];
+      for (let j = 0; j < K; j += 2) {
+        const a = lines[j], b = j + 1 < K ? lines[j + 1] : D;
+        const ox = cx + nx * a, oy = cy + ny * a;
+        const [o, e] = matchOffset(L, ox, oy, tx, ty, nx, ny, D * .5, Math.round(L.W * .25));
+        const off = o * p.match / 100 + p.nudge / 100 * L.W * .25;
+        notes.push(`${off >= 0 ? '+' : ''}${Math.round(off)}px（合い ${e < -1 ? '—' : e.toFixed(2)}）`);
+        ctx.save(); ctx.beginPath();
+        const P = (u, v) => [cx + tx * u + nx * v, cy + ty * u + ny * v];
+        const q = [P(-D, a), P(D, a), P(D, b), P(-D, b)];
+        q.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.clip();
+        ctx.drawImage(L.B, -tx * off, -ty * off);
+        ctx.restore();
+      }
+      info.push(`切り込み ${K} 本、B の帯 ${Math.ceil(K / 2)} 枚`, '切り口ごとの B のずらし：' + notes.join('　'));
+    },
+  };
+
+  // 6 ---------------------------------------------------------------------
+  // OuPeinPo's colour measurement: the colours used are present in equal
+  // quantities. Constraint: k colours cover exactly equal areas; which colour
+  // goes where is decided only by rank (of brightness, hue or warmth), and the
+  // colours themselves can be taken, rank for rank, from another picture.
+  const equal = {
+    id: 'equal', k: '等量', from: 'OuPeinPo の色の計量の制約：使う色を、点の数・面積・重さで同じ量にする。',
+    rule: 'k 色が画面のちょうど同じ面積を占める。どこにどの色が来るかは、A の明暗などの順位だけで決まる。色そのものは、同じ順位にある B や C の色を移すこともできる。',
+    faders: [F('k', '色の数', 2, 16, 1, 5), F('smooth', '塊の大きさ', 0, 100, 1, 25), F('edge', '紙の段差', 0, 100, 1, 40)],
+    choices: [Ch('key', '順位の基準', [['lum', '明るさ'], ['hue', '色相'], ['warm', '赤み'], ['row', '縦の位置と明るさ']], 'lum'), Ch('pal', '色の出どころ', [['A', 'A'], ['B', 'B'], ['C', 'C']], 'B')],
+    render(ctx, L, p, info) {
+      const w = Math.max(40, Math.round(L.W / 3)), h = Math.max(30, Math.round(L.H / 3)), n = w * h, k = p.k;
+      const work = document.createElement('canvas'); work.width = w; work.height = h; const g = work.getContext('2d', { willReadFrequently: true });
+      const pix = (lay) => { g.drawImage(lay, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; };
+      const keyOf = (d, i, y) => { const r = d[i * 4] / 255, gg = d[i * 4 + 1] / 255, b = d[i * 4 + 2] / 255, l = .2126 * r + .7152 * gg + .0722 * b;
+        if (p.key === 'warm') return r - b; if (p.key === 'row') return l * .5 + y / h * .5;
+        if (p.key === 'hue') { const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b); if (mx - mn < .02) return -1 + l; let hh = mx === r ? (gg - b) / (mx - mn) : mx === gg ? 2 + (b - r) / (mx - mn) : 4 + (r - gg) / (mx - mn); return ((hh / 6) + 1) % 1; }
+        return l; };
+      const dA = pix(L.A); let key = new Float32Array(n); for (let i = 0; i < n; i++) key[i] = keyOf(dA, i, Math.floor(i / w));
+      const rad = Math.round(p.smooth / 100 * 10);
+      if (rad > 0) { const t = new Float32Array(n); for (let pass = 0; pass < 2; pass++) { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, c = 0; for (let k2 = -rad; k2 <= rad; k2++) { const xx = pass ? x : clamp(x + k2, 0, w - 1), yy = pass ? clamp(y + k2, 0, h - 1) : y; s += key[yy * w + xx]; c++; } t[y * w + x] = s / c; } key.set(t); } }
+      const idx = Uint32Array.from({ length: n }, (_, i) => i).sort((a, b) => key[a] - key[b] || a - b);
+      const group = new Uint8Array(n); idx.forEach((pi, r) => { group[pi] = Math.min(k - 1, Math.floor(r * k / n)); });
+      const dP = pix(src(L, p.pal)), keyP = new Float32Array(n); for (let i = 0; i < n; i++) keyP[i] = keyOf(dP, i, Math.floor(i / w));
+      const idxP = Uint32Array.from({ length: n }, (_, i) => i).sort((a, b) => keyP[a] - keyP[b] || a - b);
+      const pal = Array.from({ length: k }, () => [0, 0, 0, 0]);
+      idxP.forEach((pi, r) => { const gi = Math.min(k - 1, Math.floor(r * k / n)), q = pal[gi]; q[0] += dP[pi * 4]; q[1] += dP[pi * 4 + 1]; q[2] += dP[pi * 4 + 2]; q[3]++; });
+      const col = pal.map((q) => [q[0] / q[3], q[1] / q[3], q[2] / q[3]]);
+      const out = g.createImageData(w, h), area = new Array(k).fill(0), e = p.edge / 100;
+      for (let i = 0; i < n; i++) {
+        const gi = group[i], x = i % w, y = Math.floor(i / w); area[gi]++;
+        let [r, gg, b] = col[gi];
+        // a paper step: where a lighter rank meets a darker one above-left, a thin shadow
+        if (e > 0 && x > 0 && y > 0 && (group[i - 1] > gi || group[i - w] > gi)) { r *= 1 - .35 * e; gg *= 1 - .35 * e; b *= 1 - .35 * e; }
+        out.data[i * 4] = r; out.data[i * 4 + 1] = gg; out.data[i * 4 + 2] = b; out.data[i * 4 + 3] = 255;
+      }
+      g.putImageData(out, 0, 0);
+      ctx.imageSmoothingEnabled = false; ctx.drawImage(work, 0, 0, L.W, L.H); ctx.imageSmoothingEnabled = true;
+      info.push(`${k} 色の面積（画素）：${area.join('・')}`, '色：' + col.map((c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')).join(' '));
+    },
+  };
+
+  return { LIST: [cutup, stream, stoppage, disorder, onecut, equal], cutupMap, period, matchOffset };
+}
+if (typeof module !== 'undefined') module.exports = ShikakeDevices;
+
+(() => {
+const $ = (id) => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in attrs || {}) { const v = attrs[k]; if (v == null || v === false) continue; if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+const N = ShikakeNumbers(), DV = ShikakeDevices(N);
+const S = { dev: DV.LIST[0].id, p: {}, renders: 0 };
+for (const d of DV.LIST) { S.p[d.id] = {}; for (const f of d.faders) S.p[d.id][f.id] = f.d; for (const c of d.choices) S.p[d.id][c.id] = c.d; }
+const dev = () => DV.LIST.find((d) => d.id === S.dev);
+
+// ---------- materials ----------
+const slots = [null, null, null]; // { el, w, h, video }
+const files = [0, 1, 2].map((i) => $('file' + i)), slotUI = [], URLS = [null, null, null], LET = ['A', 'B', 'C'];
+function buildSlots() {
+  for (let i = 0; i < 3; i++) {
+    const drop = h('button', { class: 'drop', type: 'button', 'aria-label': `${LET[i]} に写真か動画を入れる`, onclick: () => files[i].click() }, h('span', { class: 'ltr' }, LET[i]), h('span', { class: 'ph' }, '入れる'));
+    const nm = h('span', {}, '空き'), x = h('button', { class: 'x', type: 'button', hidden: true, onclick: () => clearSlot(i) }, '外す');
+    $('slots').append(h('div', { class: 'slot' }, drop, h('div', { class: 'meta' }, nm, x)));
+    slotUI.push({ drop, nm, x });
+    files[i].addEventListener('change', () => { const f = files[i].files[0]; if (f) loadFile(i, f); files[i].value = ''; });
+    dropZone(drop, (fl) => loadFile(i, fl[0]));
+  }
+}
+function dropZone(el, onFiles) {
+  el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('on'); });
+  el.addEventListener('dragleave', () => el.classList.remove('on'));
+  el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('on'); const fl = [...(e.dataTransfer?.files || [])].filter((f) => /^(image|video)\//.test(f.type) || /\.(mp4|mov|m4v|webm|jpe?g|png|gif|webp|heic|avif)$/i.test(f.name)); if (fl.length) onFiles(fl); });
+}
+function loadFile(i, file) {
+  const isVid = file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm)$/i.test(file.name), url = URL.createObjectURL(file);
+  const fail = () => { URL.revokeObjectURL(url); note(`「${file.name}」を開けませんでした。`); };
+  if (isVid) { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto';
+    v.addEventListener('loadeddata', () => { v.pause(); place(i, { el: v, w: v.videoWidth, h: v.videoHeight, video: true }, url, file.name, v); }, { once: true });
+    v.addEventListener('error', fail, { once: true }); v.src = url; v.play().then(() => v.pause()).catch(() => {}); }
+  else { const img = new Image(); img.onload = () => place(i, { el: img, w: img.naturalWidth, h: img.naturalHeight }, url, file.name, img.cloneNode()); img.onerror = fail; img.src = url; }
+}
+function place(i, s, url, name, thumb) {
+  if (URLS[i]) URL.revokeObjectURL(URLS[i]); URLS[i] = url; slots[i] = s;
+  const u = slotUI[i]; u.drop.querySelectorAll('img,video,canvas').forEach((n) => n.remove()); u.drop.querySelector('.ph').hidden = true;
+  if (thumb) u.drop.append(thumb); u.drop.classList.add('full'); u.nm.textContent = name; u.nm.title = name; u.x.hidden = false;
+  refresh(); layersDirty = true; schedule();
+}
+function clearSlot(i) {
+  slots[i] = null; if (URLS[i]) { URL.revokeObjectURL(URLS[i]); URLS[i] = null; }
+  const u = slotUI[i]; u.drop.querySelectorAll('img,video,canvas').forEach((n) => n.remove()); u.drop.querySelector('.ph').hidden = false; u.drop.classList.remove('full'); u.nm.textContent = '空き'; u.x.hidden = true;
+  refresh(); layersDirty = true; schedule();
+}
+function refresh() { const any = slots.some(Boolean); $('empty').hidden = any; $('stage').classList.toggle('loaded', any); }
+document.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => files[+b.dataset.pick].click()));
+dropZone($('stage'), (fl) => { let k = 0; for (const f of fl) { while (k < 3 && slots[k]) k++; if (k >= 3) break; loadFile(k, f); k++; } });
+// put the current result back in as a source, so devices can be chained by hand
+document.querySelectorAll('[data-bounce]').forEach((b) => b.addEventListener('click', () => {
+  if (!slots.some(Boolean)) return;
+  const i = +b.dataset.bounce, c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; c.getContext('2d').drawImage(cv, 0, 0);
+  const t = document.createElement('canvas'); t.width = 160; t.height = Math.round(160 * cv.height / cv.width); t.getContext('2d').drawImage(cv, 0, 0, t.width, t.height);
+  place(i, { el: c, w: c.width, h: c.height }, null, `${dev().k}の結果`, t);
+  note(`いまの結果を ${LET[i]} に入れました。別の装置に通すと、装置をつなげられます。`);
+}));
+
+// ---------- layers: every source fitted to the sheet, plus its light at half size ----------
+let L = null, layersDirty = true;
+function sheetSize() { const s = slots.find(Boolean); const a = s ? clamp(s.w / s.h, .45, 2.4) : 4 / 3, long = 1200; return a >= 1 ? [long, Math.round(long / a)] : [Math.round(long * a), long]; }
+function fit(s, W, H) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  if (!s) { g.fillStyle = '#8a8c88'; g.fillRect(0, 0, W, H); return c; }
+  const sa = s.w / s.h, ca = W / H; let sw = s.w, sh = s.h, sx = 0, sy = 0;
+  if (sa > ca) { sw = s.h * ca; sx = (s.w - sw) / 2; } else { sh = s.w / ca; sy = (s.h - sh) / 2; }
+  g.drawImage(s.el, sx, sy, sw, sh, 0, 0, W, H); return c;
+}
+function buildLayers() {
+  const [W, H] = sheetSize(), first = slots.find(Boolean);
+  const lw = Math.round(W / 2), lh = Math.round(H / 2);
+  const out = { W, H, lw, lh, lum: {} };
+  const t = document.createElement('canvas'); t.width = lw; t.height = lh; const tg = t.getContext('2d', { willReadFrequently: true });
+  ['A', 'B', 'C'].forEach((k, i) => {
+    out[k] = fit(slots[i] || first, W, H);
+    tg.drawImage(out[k], 0, 0, lw, lh); const d = tg.getImageData(0, 0, lw, lh).data, a = new Float32Array(lw * lh);
+    for (let j = 0; j < a.length; j++) a[j] = (.2126 * d[j * 4] + .7152 * d[j * 4 + 1] + .0722 * d[j * 4 + 2]) / 255;
+    out.lum[k] = a;
+  });
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  document.documentElement.style.setProperty('--asp', (W / H).toFixed(4));
+  L = out; layersDirty = false;
+}
+
+// ---------- render: only when something changed ----------
+let pending = false;
+function schedule() { if (pending) return; pending = true; requestAnimationFrame(render); }
+function render() {
+  pending = false;
+  if (!slots.some(Boolean)) { $('readout').textContent = ''; return; }
+  if (layersDirty || !L) buildLayers();
+  const info = [];
+  try { dev().render(ctx, L, S.p[S.dev], info); } catch (e) { console.error(e); info.push('この設定では描けませんでした：' + e.message); }
+  S.renders++;
+  const ro = $('readout'); ro.textContent = ''; for (const line of info) ro.append(h('div', {}, line));
+}
+let noteT = 0;
+function note(t) { const ro = $('readout'); const n = h('div', {}, t); ro.prepend(n); clearTimeout(noteT); noteT = setTimeout(() => n.remove(), 6000); }
+
+// ---------- tabs and the device card ----------
+function buildTabs() {
+  const box = $('tabs'); box.textContent = '';
+  DV.LIST.forEach((d, i) => box.append(h('button', { type: 'button', role: 'tab', 'aria-selected': String(d.id === S.dev), onclick: () => { S.dev = d.id; buildTabs(); buildCard(); schedule(); } }, h('i', {}, String(i + 1)), d.k)));
+}
+const sweeps = new Map(); // fader id -> true
+function fader(f) {
+  const P = S.p[S.dev], span = f.max - f.min;
+  const out = h('output', {}), cap = h('i'), slot = h('div', { class: 'slot2', role: 'slider', tabindex: 0, 'aria-label': f.n, 'aria-valuemin': f.min, 'aria-valuemax': f.max });
+  slot.append(cap);
+  const show = () => { const v = P[f.id]; out.textContent = f.fmt ? f.fmt(v) : String(v); slot.style.setProperty('--v', ((v - f.min) / span).toFixed(4)); slot.setAttribute('aria-valuenow', v); };
+  const set = (v) => { v = clamp(Math.round((v - f.min) / f.step) * f.step + f.min, f.min, f.max); if (v === P[f.id]) return; P[f.id] = v; show(); schedule(); };
+  const fromY = (e) => { const r = slot.getBoundingClientRect(); return f.min + (1 - clamp((e.clientY - r.top - 6) / (r.height - 12), 0, 1)) * span; };
+  let drag = null;
+  slot.addEventListener('pointerdown', (e) => { e.preventDefault(); slot.setPointerCapture(e.pointerId); drag = true; set(fromY(e)); });
+  slot.addEventListener('pointermove', (e) => { if (drag) set(fromY(e)); });
+  slot.addEventListener('pointerup', () => { drag = null; }); slot.addEventListener('pointercancel', () => { drag = null; });
+  slot.addEventListener('dblclick', () => set(f.d));
+  slot.addEventListener('wheel', (e) => { e.preventDefault(); set(P[f.id] - Math.sign(e.deltaY) * f.step * (e.shiftKey ? 10 : 1)); }, { passive: false });
+  slot.addEventListener('keydown', (e) => { const k = e.shiftKey ? 10 : 1; if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { set(P[f.id] + f.step * k); e.preventDefault(); } if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { set(P[f.id] - f.step * k); e.preventDefault(); } });
+  const key = S.dev + ':' + f.id;
+  const sw = h('button', { class: 'sweep', type: 'button', 'aria-pressed': String(sweeps.has(key)), title: '一目盛りずつ進み続ける', onclick: () => { if (sweeps.has(key)) sweeps.delete(key); else sweeps.set(key, f); sw.setAttribute('aria-pressed', String(sweeps.has(key))); } }, '走');
+  show(); slot._set = set; slot._show = show;
+  return h('div', { class: 'fd', 'data-f': f.id }, out, slot, h('label', {}, f.n), sw);
+}
+function buildCard() {
+  const d = dev(), el = $('card'), P = S.p[d.id]; el.textContent = '';
+  el.append(h('h2', {}, d.k), h('p', { class: 'from' }, h('b', {}, '出どころ'), d.from), h('p', { class: 'rule' }, h('b', {}, '制約'), d.rule));
+  el.append(h('div', { class: 'faders' }, d.faders.map(fader)));
+  if (d.choices.length) el.append(h('div', { class: 'choices' }, d.choices.map((c) => {
+    const w = h('div', { class: 'seg', role: 'group', 'aria-label': c.n });
+    const sync = () => w.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === P[c.id])));
+    for (const [v, t] of c.opts) w.append(h('button', { type: 'button', 'data-v': v, onclick: () => { P[c.id] = v; sync(); schedule(); } }, t));
+    sync(); return h('div', { class: 'ch' }, h('span', {}, c.n), w);
+  })));
+  el.append(h('div', { class: 'acts' },
+    h('button', { class: 'btn', type: 'button', onclick: () => { for (const f of d.faders) P[f.id] = f.d; for (const c of d.choices) P[c.id] = c.d; buildCard(); schedule(); } }, '初期値に戻す'),
+    h('button', { class: 'btn', type: 'button', onclick: savePng }, '静止画を保存')));
+}
+// sweeping faders step on their own, one notch at a time
+setInterval(() => {
+  if (!sweeps.size) return;
+  let any = false;
+  for (const [key, f] of sweeps) {
+    const [devId] = key.split(':'); if (devId !== S.dev) continue;
+    const P = S.p[devId], inc = Math.max(f.step, Math.round((f.max - f.min) / 160 / f.step) * f.step);
+    P[f.id] = P[f.id] + inc > f.max ? f.min : P[f.id] + inc; any = true;
+    const el = document.querySelector(`.fd[data-f="${f.id}"] .slot2`); if (el && el._show) el._show();
+  }
+  if (any) schedule();
+}, 140);
+
+// ---------- saving ----------
+const inViewer = !!(window.claude && typeof window.claude.use === 'function');
+const DLP = inViewer ? window.claude.use('downloads').catch(() => null) : null;
+function stamp() { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; }
+async function deliver(name, blob) {
+  if (inViewer) { const dl = await DLP; if (!dl) { note('この表示ではファイルを保存できません。'); return; }
+    try { await dl.save({ filename: name, data: blob }); note(`「${name}」を保存しました。`); } catch (e) { const c = e && e.code; note(c === 'declined' ? '保存をやめました。' : 'この表示ではファイルを保存できません。'); } return; }
+  const url = URL.createObjectURL(blob), a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  note(`「${name}」を書き出しました。`);
+}
+function savePng() { if (!slots.some(Boolean)) return; cv.toBlob((b) => b && deliver(`shikake-${dev().id}-${stamp()}.png`, b), 'image/png'); }
+
+buildSlots(); buildTabs(); buildCard(); refresh();
+window.__shikake = { S, N, DV, render, schedule, get L() { return L; }, get renders() { return S.renders; }, setDev: (id) => { S.dev = id; buildTabs(); buildCard(); schedule(); }, set: (k, v) => { S.p[S.dev][k] = v; buildCard(); schedule(); } };
+})();
+
+</script>
