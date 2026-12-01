@@ -453,7 +453,7 @@ function layerStages(L, doc, W, H, keep = true) {
     const g = c.out.getContext('2d');
     if (last) { const id = g.createImageData(W, H); unpremul(last, id.data); g.putImageData(id, 0, 0); }
     else g.clearRect(0, 0, W, H);
-    c.outKey = key;
+    c.outKey = key; c.out.__ver = (c.out.__ver || 0) + 1;
   }
   return c.out;
 }

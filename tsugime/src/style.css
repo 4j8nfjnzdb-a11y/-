@@ -158,3 +158,13 @@ textarea{width:100%;background:var(--well);border:1px solid var(--line2);border-
 .cutSect h4{margin:0;font-size:12.5px;color:var(--dim);font-weight:700}
 .fig{display:flex;flex-direction:column;gap:4px;padding:6px 0}
 .eq{margin:0;font:12.5px/1.5 ui-monospace,"SF Mono",Menlo,monospace;color:var(--ink);overflow-wrap:anywhere}
+
+.mpad{position:relative;height:170px;border:1px solid var(--line2);border-radius:3px;background:linear-gradient(to top,var(--well),rgba(216,87,58,.10));touch-action:none;cursor:crosshair;overflow:hidden}
+.mpad::before,.mpad::after{content:"";position:absolute;background:var(--line)}
+.mpad::before{left:25%;right:25%;top:50%;height:1px}
+.mpad::after{top:25%;bottom:25%;left:50%;width:1px}
+.mpt{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;background:var(--cut);border:2px solid #fff;pointer-events:none}
+.mpad .mx,.mpad .my{position:absolute;font-size:11.5px;color:var(--faint);pointer-events:none}
+.mpad .mx{right:8px;bottom:4px}.mpad .my{left:8px;top:4px}
+.mread{margin:0;font-size:12.5px;color:var(--ink);line-height:1.6}
+.glcv{position:absolute;pointer-events:none;display:none;box-shadow:0 0 0 1px var(--line)}

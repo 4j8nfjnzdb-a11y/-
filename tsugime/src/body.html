@@ -68,6 +68,21 @@
         </div>
       </div>
 
+      <div class="box board">
+        <div class="boxHead"><h2>連動盤</h2><button class="btn small" type="button" id="boardOn" aria-pressed="false">使う</button></div>
+        <p class="note">三つの層（甲・乙・丙）を一本の指で同時に変えます。横が「動き」、縦が「振れ幅」です。賽を振ると、三つがどう連動するか（どれが溶け、ぼけ、線や粒になり、どうずれて回るか）が別の目に移ります。同じ目は何度でも同じです。ここは画像の計算をやり直さずに GPU で描くので、軽く動きます。</p>
+        <p class="note" id="boardOff" hidden>この端末では WebGL が使えないため、連動盤は効きません。</p>
+        <div class="mpad" id="mpad" role="img" aria-label="連動盤（横：動き、縦：振れ幅）"><div class="mpt" id="mpt"></div><span class="mx">動き →</span><span class="my">振れ幅 ↑</span></div>
+        <div class="row">
+          <button class="btn primary" type="button" id="mThrow">賽を振る</button>
+          <button class="btn" type="button" id="mBack">一つ前の目</button>
+          <button class="btn" type="button" id="mPlay" aria-pressed="false">回す</button>
+          <button class="btn" type="button" id="mRoll" aria-pressed="false">振り続ける</button>
+        </div>
+        <p class="mread" id="mread"></p>
+        <div class="corners" id="mTargets"></div>
+      </div>
+
       <div class="box">
         <div class="boxHead"><h2>層</h2><button class="btn small" type="button" id="addLayer">層を足す</button></div>
         <ol class="layers" id="layers"></ol>

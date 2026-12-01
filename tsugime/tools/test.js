@@ -198,6 +198,26 @@ const mad = (x, y) => { let s = 0, k = 0; for (let i = 0; i < x.length; i++) { i
   test('鋏 cuts one layer into two and the cut round-trips', cut.n === before3 + 1 && cut.clips.filter((c) => c === 1).length === 2 && cut.d <= 2, JSON.stringify(cut));
   await page.click('[data-tool="move"]');
 
+  // 連動盤: the same throw and point give the same picture; another throw another; it survives the state text
+  const bd = await page.evaluate(() => {
+    const T = window.__tsugime, S = T.S;
+    if (!GL.ok) return { gl: false };
+    const grab = () => { const c = document.createElement('canvas'); c.width = 64; c.height = 64; c.getContext('2d').drawImage(GL.canvas, 0, 0, 64, 64); return Array.from(c.getContext('2d').getImageData(0, 0, 64, 64).data); };
+    const diff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length / 255; };
+    S.board = { on: true, n: 3, x: 0.6, y: 0.9, t: [-2, -2, -2] }; T.renderNow(); const a = grab();
+    let t0 = performance.now(); T.renderNow(); const ms = performance.now() - t0; const a2 = grab();
+    S.board.n = 4; T.renderNow(); const b = grab();
+    S.board.n = 3; T.commit(); const txt = document.getElementById('stateText').value; T.load(JSON.parse(txt)); T.renderNow(); const c = grab();
+    const shown = GL.canvas.style.display === 'block';
+    S.board.on = false; T.commit(); T.renderNow();
+    return { gl: true, same: diff(a, a2), other: diff(a, b), rt: diff(a, c), ms, shown, hidden: GL.canvas.style.display === 'none' };
+  });
+  test('連動盤 is deterministic, throws differ, state round-trips', bd.gl && bd.same === 0 && bd.other > 0.01 && bd.rt === 0 && bd.shown && bd.hidden, JSON.stringify(bd));
+  const mp = page.locator('#mpad'); await mp.scrollIntoViewIfNeeded(); const mb = await mp.boundingBox();
+  await page.mouse.move(mb.x + mb.width * 0.2, mb.y + mb.height * 0.5); await page.mouse.down(); await page.mouse.move(mb.x + mb.width * 0.8, mb.y + mb.height * 0.1, { steps: 5 }); await page.mouse.up();
+  const bxy = await page.evaluate(() => { const B = window.__tsugime.S.board; const r = [B.on, B.x, B.y]; B.on = false; window.__tsugime.commit(); window.__tsugime.renderNow(); return r; });
+  test('dragging on the board moves its point and turns it on', bxy[0] && Math.abs(bxy[1] - 0.8) < 0.03 && Math.abs(bxy[2] - 0.9) < 0.03, JSON.stringify(bxy));
+
   // 範囲: cells outside the reading range stay as they were
   const rng = await page.evaluate((G) => {
     const T = window.__tsugime, E = T.E, S = T.S, keep = S.layers.slice(), L = keep[0], grab = eval(G);

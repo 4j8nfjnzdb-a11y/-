@@ -6,8 +6,9 @@ const $ = (id) => document.getElementById(id);
 const h = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 const { clamp } = E;
 
-const S = { doc: [1600, 1600], bg: '#000000', layers: [], sel: -1 };
-const ui = { tool: 'move', mode: 'push', brush: { r: 0.06, k: 0.6 }, A: null, showA: false, aspect: '1:1', long: 1600 };
+const S = { doc: [1600, 1600], bg: '#000000', layers: [], sel: -1, board: { on: false, n: 1, x: 0.5, y: 0, t: [-2, -2, -2] } };
+const COARSE = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+const ui = { tool: 'move', mode: 'push', brush: { r: 0.06, k: 0.6 }, A: null, showA: false, aspect: '1:1', long: 1600, lastMs: 0, draftDiv: 2, glide: null };
 const ASPECTS = [['1:1', 1, 1], ['4:5', 4, 5], ['3:4', 3, 4], ['2:3', 2, 3], ['3:2', 3, 2], ['4:3', 4, 3], ['16:9', 16, 9], ['photo', 0, 0]];
 
 const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage');
@@ -25,7 +26,8 @@ function fitPreview() {
   if (ch > ah) { ch = ah; cw = ah * a; }
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   let pw = Math.round(cw * dpr), ph = Math.round(ch * dpr);
-  const cap = 1000 / Math.max(pw, ph);
+  // phones get a smaller preview: the CPU chains cost the square of this
+  const cap = (COARSE ? 620 : 900) / Math.max(pw, ph);
   if (cap < 1) { pw = Math.round(pw * cap); ph = Math.round(ph * cap); }
   if (pw !== W || ph !== H) { W = cv.width = Math.max(16, pw); H = cv.height = Math.max(16, ph); }
   cv.style.width = Math.round(cw) + 'px'; cv.style.height = Math.round(ch) + 'px';
@@ -38,14 +40,53 @@ function beginDraft() { draft++; }
 function endDraft() { draft = Math.max(0, draft - 1); if (!draft) req(); }
 function draw() {
   pending = false;
-  if (ui.showA && ui.A) { ctx.fillStyle = S.bg; ctx.fillRect(0, 0, W, H); ctx.drawImage(ui.A, 0, 0, W, H); drawOverlay(); return; }
-  if (draft && !ghost) {
-    const dw = Math.max(16, Math.round(W / 2)), dh = Math.max(16, Math.round(H / 2));
+  if (ui.showA && ui.A) { if (GL.ok) GL.canvas.style.display = 'none'; ctx.fillStyle = S.bg; ctx.fillRect(0, 0, W, H); ctx.drawImage(ui.A, 0, 0, W, H); drawOverlay(); return; }
+  const t0 = performance.now(), k = draft && !ghost ? 1 / ui.draftDiv : 1;
+  const dw = Math.max(16, Math.round(W * k)), dh = Math.max(16, Math.round(H * k));
+  const gc = GL.ok ? GL.canvas : null;
+  if (boardOn()) {
+    // the board: layers come from their caches, the GPU does the rest, and
+    // its canvas is shown as it is (copying it back to 2D would stall)
+    GL.composite(boardItems(dw, dh, true), S.bg, W, H);
+    if (gc.parentNode !== stage) { gc.className = 'glcv'; stage.insertBefore(gc, cv.nextSibling); }
+    gc.style.display = 'block'; gc.style.left = cv.offsetLeft + 'px'; gc.style.top = cv.offsetTop + 'px'; gc.style.width = cv.clientWidth + 'px'; gc.style.height = cv.clientHeight + 'px';
+    drawOverlay(); return;
+  }
+  if (gc) gc.style.display = 'none';
+  if (k < 1) {
     if (!dcv || dcv.width !== dw || dcv.height !== dh) dcv = E.mk(dw, dh);
     E.render(S, dcv.getContext('2d'), dw, dh, null);
     ctx.imageSmoothingEnabled = true; ctx.drawImage(dcv, 0, 0, W, H);
   } else E.render(S, ctx, W, H, ghost);
+  // if a full drawing is slow, drafts get coarser
+  if (k === 1) { ui.lastMs = performance.now() - t0; ui.draftDiv = ui.lastMs > 140 ? 3 : 2; }
   drawOverlay();
+}
+
+/* ---------------- 連動盤 ---------------- */
+const boardOn = () => S.board.on && GL.ok && !ghost;
+function boardTargets() {
+  const auto = []; for (let i = S.layers.length - 1; i >= 0 && auto.length < 3; i--) auto.push(i);
+  return S.board.t.map((x, j) => (x === -2 ? (auto[j] != null ? auto[j] : -1) : x < S.layers.length ? x : -1));
+}
+function boardValues() {
+  const B = S.board, P = E.macroPlan(B.n);
+  let v = E.macroValues(P, B.x, B.y);
+  if (ui.glide) {
+    const g = clamp((performance.now() - ui.glide.t0) / 700, 0, 1), e = g * g * (3 - 2 * g);
+    v = E.macroMix(E.macroValues(ui.glide.P, B.x, B.y), v, e);
+    if (g >= 1) ui.glide = null; else req();
+  }
+  return v;
+}
+function boardItems(w, h, keep) {
+  const V = boardValues(), T = boardTargets(), items = [];
+  S.layers.forEach((L, i) => {
+    if (!L.vis || !E.sources[L.src]) return;
+    const j = T.indexOf(i);
+    items.push({ cv: E.layerStages(L, S.doc, w, h, keep), L, v: j >= 0 ? V[j] : null });
+  });
+  return items;
 }
 /* the outline of the region being drawn */
 function drawOverlay() {
@@ -561,7 +602,65 @@ function finishRegion() {
 }
 $('regDone').onclick = finishRegion;
 $('regBack').onclick = () => { const fx = ui.regionFx; if (fx && fx.reg) { fx.reg.pts.length = Math.max(0, fx.reg.pts.length - 2); req(); } };
-function panels() { renderSrcs(); renderLayers(); renderSel(); }
+function renderBoard() {
+  const B = S.board, box = $('mTargets'); box.innerHTML = '';
+  $('boardOn').setAttribute('aria-pressed', String(B.on)); $('boardOn').textContent = B.on ? '使っている' : '使う';
+  $('boardOff').hidden = GL.ok;
+  const T = boardTargets();
+  B.t.forEach((x, j) => {
+    const sel = h('select'); sel.setAttribute('aria-label', '動かす層 ' + (j + 1));
+    sel.innerHTML = `<option value="-2">上から${j + 1}番目</option><option value="-1">なし</option>` + S.layers.map((_, i) => `<option value="${i}">層${i + 1}</option>`).join('');
+    sel.value = String(x);
+    sel.onchange = () => { B.t[j] = +sel.value; renderBoard(); req(); commit(); };
+    const lab = h('label', 'inline', '甲乙丙'[j] + ' '); lab.appendChild(sel); box.appendChild(lab);
+  });
+  const P = E.macroPlan(B.n), D = E.macroDescribe(P);
+  $('mread').textContent = '第' + B.n + '投・' + D.arche + '　' + D.layers.map((t, j) => '甲乙丙'[j] + '（' + (T[j] >= 0 ? '層' + (T[j] + 1) : 'なし') + '）' + t).join('　');
+  const pt = $('mpt'); pt.style.left = B.x * 100 + '%'; pt.style.top = (1 - B.y) * 100 + '%';
+  $('mPlay').setAttribute('aria-pressed', String(!!ui.mPlay)); $('mPlay').textContent = ui.mPlay ? '止める' : '回す';
+  $('mRoll').setAttribute('aria-pressed', String(!!ui.mRoll));
+}
+function throwDie(step) {
+  const B = S.board;
+  ui.glide = { P: E.macroPlan(B.n), t0: performance.now() };
+  B.n += step; if (!B.on) B.on = true;
+  if (B.y < 0.05) B.y = 0.6;
+  renderBoard(); req(); commit();
+}
+$('boardOn').onclick = () => { S.board.on = !S.board.on; renderBoard(); req(); commit(); };
+$('mThrow').onclick = () => throwDie(1);
+$('mBack').onclick = () => throwDie(-1);
+{
+  const pad = $('mpad'); let on = false;
+  const at = (e) => {
+    const r = pad.getBoundingClientRect();
+    S.board.x = clamp((e.clientX - r.left) / r.width, 0, 1); S.board.y = clamp(1 - (e.clientY - r.top) / r.height, 0, 1);
+    if (!S.board.on) S.board.on = true;
+    renderBoard(); req();
+  };
+  pad.addEventListener('pointerdown', (e) => { on = true; pad.setPointerCapture(e.pointerId); at(e); });
+  pad.addEventListener('pointermove', (e) => { if (on) at(e); });
+  const up = () => { if (on) { on = false; commit(); } };
+  pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+}
+/* 回す: the point travels a Lissajous path over the board; 振り続ける
+   throws the die again every few seconds while it travels */
+$('mPlay').onclick = () => {
+  if (ui.mPlay) { cancelAnimationFrame(ui.mPlay.raf); ui.mPlay = null; renderBoard(); commit(); return; }
+  if (!S.board.on) S.board.on = true;
+  ui.mPlay = { t: Math.asin(clamp((S.board.x - 0.5) / 0.45, -1, 1)) / 0.53, last: performance.now(), since: 0, raf: 0 };
+  const step = (ts) => {
+    const P = ui.mPlay; if (!P) return;
+    const dt = Math.min(0.1, Math.max(0, (ts - P.last) / 1000)); P.last = ts; P.t += dt; P.since += dt;
+    S.board.x = 0.5 + 0.45 * Math.sin(0.53 * P.t); S.board.y = 0.5 + 0.42 * Math.sin(0.37 * P.t + 1.2);
+    if (ui.mRoll && P.since > 6) { P.since = 0; ui.glide = { P: E.macroPlan(S.board.n), t0: performance.now() }; S.board.n++; }
+    renderBoard(); pending = false; draw();
+    P.raf = requestAnimationFrame(step);
+  };
+  ui.mPlay.raf = requestAnimationFrame(step); renderBoard();
+};
+$('mRoll').onclick = () => { ui.mRoll = !ui.mRoll; renderBoard(); };
+function panels() { renderSrcs(); renderLayers(); renderSel(); renderBoard(); }
 
 /* ---------------- tools on the picture ---------------- */
 const HINTS = {
@@ -755,6 +854,7 @@ cv.addEventListener('pointerleave', () => { if (!stroke) $('ring').hidden = true
 const hist = [];
 function stateText() {
   const o = E.serialize(S); o.aspect = ui.aspect;
+  const B = S.board; o.board = { on: B.on ? 1 : 0, n: B.n, x: Math.round(B.x * 1000) / 1000, y: Math.round(B.y * 1000) / 1000, t: B.t };
   const L = o.layers; delete o.layers;
   return JSON.stringify(o).slice(0, -1) + ',"layers":[\n' + L.map((l) => JSON.stringify(l)).join(',\n') + ']}';
 }
@@ -770,6 +870,11 @@ function load(o) {
   S.doc = d.doc; S.bg = d.bg; S.layers = d.layers; S.sel = clamp(S.sel, -1, S.layers.length - 1);
   if (S.sel < 0 && S.layers.length) S.sel = S.layers.length - 1;
   if (typeof o.aspect === 'string' && ASPECTS.some((a) => a[0] === o.aspect)) ui.aspect = o.aspect;
+  const b = o.board, num = (v, d, a, z) => (typeof v === 'number' && isFinite(v) ? clamp(v, a, z) : d);
+  S.board = b && typeof b === 'object'
+    ? { on: !!b.on, n: num(b.n, 1, -99999, 99999) | 0, x: num(b.x, 0.5, 0, 1), y: num(b.y, 0, 0, 1), t: Array.isArray(b.t) && b.t.length === 3 ? b.t.map((v) => num(v, -2, -2, 999) | 0) : [-2, -2, -2] }
+    : { on: false, n: 1, x: 0.5, y: 0, t: [-2, -2, -2] };
+  ui.glide = null;
   ui.long = Math.max(S.doc[0], S.doc[1]);
   $('aspect').value = ui.aspect; $('long').value = [1600, 2400, 3200].includes(ui.long) ? ui.long : 1600; $('bg').value = S.bg;
   fitPreview(); panels(); req();
@@ -803,7 +908,7 @@ $('applyState').onclick = () => {
 /* ---------------- A / B ---------------- */
 $('memA').onclick = () => {
   if (!S.layers.length) return;
-  ui.A = E.mk(W, H); ui.A.getContext('2d').drawImage(cv, 0, 0);
+  ui.A = E.mk(W, H); ui.A.getContext('2d').drawImage(boardOn() ? GL.canvas : cv, 0, 0, W, H);
   $('showA').disabled = false; msg('今の絵を A として覚えました。');
 };
 $('showA').onclick = () => {
@@ -813,7 +918,8 @@ $('showA').onclick = () => {
 /* ---------------- full-size render, export, back to material ---------------- */
 function renderFull() {
   const [w, hh] = S.doc, c = E.mk(w, hh);
-  E.render(S, c.getContext('2d'), w, hh, null, false);
+  if (S.board.on && GL.ok) { c.getContext('2d').drawImage(GL.composite(boardItems(w, hh, false), S.bg, w, hh), 0, 0, w, hh); req(); }
+  else E.render(S, c.getContext('2d'), w, hh, null, false);
   return c;
 }
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));

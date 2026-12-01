@@ -17,6 +17,8 @@ ${rd('src/engine.js')}
 ${rd('src/streams.js')}
 ${rd('src/trio.js')}
 ${rd('src/cutout.js')}
+${rd('src/macro.js')}
+${rd('src/gl.js')}
 ${rd('src/ui.js')}
 </script>
 `;
