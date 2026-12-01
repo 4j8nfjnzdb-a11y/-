@@ -43,11 +43,15 @@ const FX = {
     params: [['hue', '色相', 0, 360, 222, { int: 1, unit: '°' }], ['amt', '寄せ', 0, 1, 0.85], ['chr', '深さ', 0, 1, 0.45], ['gam', '明暗', 0, 1, 0.5]] },
 };
 const FX_ORDER = ['drag', 'refl', 'shift', 'cuts', 'tone'];
-function newFx(t) {
+for (const t of FX_ORDER) FX[t].group = 'form';
+/* more devices (streams.js) add themselves here */
+function register(t, def, fn) { FX[t] = def; RUN[t] = fn; if (!FX_ORDER.includes(t)) FX_ORDER.push(t); }
+function newFx(t, srcCount) {
   const d = FX[t], p = {};
   for (const s of d.params) p[s[0]] = s[4];
   const fx = { t, on: true, p };
   if (d.opts) fx.o = Object.assign({}, d.opts);
+  if (fx.o && 'src' in fx.o && fx.o.src < 0) fx.o.src = Math.max(0, (srcCount || sources.length) - 1);
   if (t === 'drag') fx.strokes = [];
   fx.__v = 0;
   return fx;
@@ -402,7 +406,16 @@ function layerStages(L, doc, W, H, keep = true) {
     c.bufs[i] = fx.on && prev ? RUN[fx.t](fx, prev, W, H, info) : prev;
   }
   c.keys.length = i + 1; c.bufs.length = i + 1;
-  const last = c.bufs[i];
+  let last = c.bufs[i];
+  // 繰り返し: feed the chain's output back through the chain, gen times.
+  // Going up one generation costs one more pass; going down starts over.
+  const gens = Math.max(0, Math.round(L.gen || 0));
+  if (gens > 0 && last && L.fx.some((f) => f.on)) {
+    if (c.gKey !== key || !(c.gN <= gens)) { c.gKey = key; c.gN = 0; c.gBuf = last; }
+    while (c.gN < gens) { let b = c.gBuf; for (const fx of L.fx) if (fx.on) b = RUN[fx.t](fx, b, W, H, info); c.gBuf = b; c.gN++; }
+    last = c.gBuf;
+  }
+  key = key + '#' + gens;
   if (c.outKey !== key) {
     if (!c.out) c.out = mk(W, H);
     const g = c.out.getContext('2d');
@@ -455,6 +468,7 @@ function serialize(S) {
       const o = { src: L.src, crop: L.crop.map((v) => R(v)), pos: L.pos.map((v) => R(v)), rot: R(L.rot, 1), scale: R(L.scale), blend: L.blend, op: R(L.op, 2) };
       if (L.mask.k === 'luma') o.key = [R(L.mask.th), R(L.mask.soft), L.mask.inv ? 1 : 0];
       if (!L.vis) o.hidden = 1;
+      if (L.gen) o.gen = Math.round(L.gen);
       o.fx = L.fx.map((fx) => {
         const p = {}; for (const k in fx.p) p[k] = R(fx.p[k]);
         const e = [fx.t, p];
@@ -475,6 +489,7 @@ function quantize(S) {
     L.mask.th = R(L.mask.th); L.mask.soft = R(L.mask.soft);
     for (const fx of L.fx) {
       for (const k in fx.p) fx.p[k] = R(fx.p[k]);
+      if (L.gen) L.gen = Math.round(L.gen);
       if (fx.t !== 'drag') continue;
       let ch = false;
       for (const s of fx.strokes) {
@@ -496,13 +511,19 @@ function deserialize(o) {
     if (Array.isArray(l.pos)) L.pos = [num(l.pos[0], 0.5, -2, 3), num(l.pos[1], 0.5, -2, 3)];
     L.rot = num(l.rot, 0, -360, 360); L.scale = num(l.scale, 1, 0.02, 20);
     L.blend = BLENDS.some((b) => b[0] === l.blend) ? l.blend : 'source-over';
-    L.op = num(l.op, 1, 0, 1); L.vis = !l.hidden;
+    L.op = num(l.op, 1, 0, 1); L.vis = !l.hidden; L.gen = num(l.gen, 0, 0, 400) | 0;
     if (Array.isArray(l.key)) L.mask = { k: 'luma', th: num(l.key[0], 0.5, 0, 1), soft: num(l.key[1], 0.08, 0, 0.5), inv: !!l.key[2] };
     L.fx = (Array.isArray(l.fx) ? l.fx : []).filter((e) => Array.isArray(e) && FX[e[0]]).map((e) => {
       const fx = newFx(e[0]);
       for (const s of FX[e[0]].params) if (e[1] && typeof e[1][s[0]] === 'number') fx.p[s[0]] = clamp(e[1][s[0]], s[2], s[3]);
       let k = 2;
-      if (fx.o && e[k] && typeof e[k] === 'object' && !Array.isArray(e[k])) { fx.o.dir = e[k].dir === 'v' ? 'v' : 'h'; k++; }
+      if (fx.o && e[k] && typeof e[k] === 'object' && !Array.isArray(e[k])) {
+        const o = e[k];
+        if ('dir' in fx.o) fx.o.dir = o.dir === 'v' ? 'v' : 'h';
+        if ('ord' in fx.o && ['row', 'snake', 'col', 'hil', 'lum'].includes(o.ord)) fx.o.ord = o.ord;
+        if ('src' in fx.o && typeof o.src === 'number') fx.o.src = clamp(o.src | 0, 0, 999);
+        k++;
+      }
       if (fx.t === 'drag' && Array.isArray(e[k])) {
         fx.strokes = e[k].filter((s) => Array.isArray(s) && s.length >= 5).map((s) => ({ m: MODES[s[0]] || 'push', r: num(s[1], 0.05, 0.002, 1), k: num(s[2], 0.5, 0, 1), pts: s.slice(3).map((v) => num(v, 0, -1, 3)) }));
         k++;
@@ -515,5 +536,5 @@ function deserialize(o) {
   return { doc, bg, layers };
 }
 
-return { sources, addSource, FX, FX_ORDER, newFx, newLayer, BLENDS, MODES, render, layerStages, dropCaches, serialize, deserialize, quantize, cropRect, fieldFor, clamp, mk };
+return { sources, addSource, FX, FX_ORDER, register, newFx, newLayer, BLENDS, MODES, render, layerStages, dropCaches, serialize, deserialize, quantize, cropRect, fieldFor, clamp, mk };
 })();

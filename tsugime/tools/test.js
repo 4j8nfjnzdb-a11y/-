@@ -47,10 +47,10 @@ const mad = (x, y) => { let s = 0, k = 0; for (let i = 0; i < x.length; i++) { i
   test('picture is drawn', base.some((v, i) => i % 4 !== 3 && v > 40));
 
   // each effect changes the selected layer, deterministically
-  for (const t of ['refl', 'shift', 'cuts', 'tone']) {
+  for (const t of ['refl', 'shift', 'cuts', 'tone', 'perturb', 'evisc', 'ouro', 'qyr', 'stutter', 'bind', 'mebuki', 'erode']) {
     const r = await page.evaluate(([t, G]) => {
       const T = window.__tsugime, L = T.S.layers[1];
-      L.fx = [T.E.newFx(t)]; T.panels(); T.renderNow();
+      L.fx = [T.E.newFx(t, T.E.sources.length)]; T.panels(); T.renderNow();
       const grab = eval(G); const a = grab(64);
       T.E.dropCaches(L); const t0 = performance.now(); T.renderNow(); const ms = performance.now() - t0; const b = grab(64);
       let same = true; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) { same = false; break; }
@@ -114,6 +114,48 @@ const mad = (x, y) => { let s = 0, k = 0; for (let i = 0; i < x.length; i++) { i
   const full = await page.evaluate(() => { const T = window.__tsugime; const t0 = performance.now(); const c = T.renderFull(); return [c.width, c.height, Math.round(performance.now() - t0)]; });
   test('full-size render', full[0] === 1600, `${full[0]}×${full[1]} in ${full[2]} ms`);
 
+  // 範囲: cells outside the reading range stay as they were
+  const rng = await page.evaluate((G) => {
+    const T = window.__tsugime, E = T.E, S = T.S, keep = S.layers.slice(), L = keep[0], grab = eval(G);
+    S.layers = [L]; L.fx = []; T.renderNow(); const a = grab(64);
+    const f = E.newFx('perturb'); f.o.ord = 'row'; f.p.from = 0.5; f.p.to = 1; f.p.jump = 0.9; L.fx = [f]; T.renderNow(); const b = grab(64);
+    S.layers = keep; L.fx = []; T.panels(); T.renderNow();
+    let top = 0, bot = 0; for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { const i = (y * 64 + x) * 4; const d = Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); if (y < 30) top += d; else if (y > 34) bot += d; }
+    return [top, bot];
+  }, GRAB);
+  test('範囲 0.5–1 in rows leaves the top half alone', rng[0] === 0 && rng[1] > 1000, JSON.stringify(rng));
+
+  // 繰り返し: deterministic, and going up one step equals computing it fresh
+  const gen = await page.evaluate((G) => {
+    const T = window.__tsugime, E = T.E, L = T.S.layers[0], grab = eval(G);
+    L.fx = [E.newFx('perturb'), E.newFx('ouro')]; L.gen = 0; T.panels(); T.renderNow(); const g0 = grab(64);
+    L.gen = 5; T.renderNow(); const g5 = grab(64);
+    L.gen = 6; let t0 = performance.now(); T.renderNow(); const step = performance.now() - t0; const g6 = grab(64);
+    E.dropCaches(L); T.renderNow(); const g6b = grab(64);
+    let same = true; for (let i = 0; i < g6.length; i++) if (g6[i] !== g6b[i]) { same = false; break; }
+    L.fx = []; L.gen = 0; T.panels(); T.renderNow();
+    return { g0, g5, same, step };
+  }, GRAB);
+  test('繰り返し changes the picture', mad(gen.g0, gen.g5) > 0.01, mad(gen.g0, gen.g5).toFixed(4));
+  test('繰り返し one step up equals a fresh computation', gen.same, `one more generation ${gen.step.toFixed(0)} ms`);
+
+  // a contact sheet: each device on the night photograph, defaults, plus each reading order for 撹乱
+  const sheet = await page.evaluate(() => {
+    const T = window.__tsugime, E = T.E, S = T.S, keep = S.layers.slice(), out = [];
+    S.layers = [keep[0]]; const L = keep[0];
+    const run = (label, f) => { L.fx = f; L.gen = 0; T.renderNow(); out.push([label, document.getElementById('cv').toDataURL('image/jpeg', 0.85)]); };
+    run('なし', []);
+    for (const t of E.FX_ORDER) if (t !== 'drag') run(E.FX[t].name, [E.newFx(t, E.sources.length)]);
+    for (const o of ['snake', 'col', 'hil', 'lum']) { const f = E.newFx('perturb'); f.o.ord = o; run('撹乱 ' + o, [f]); }
+    const f = E.newFx('ouro'); L.fx = [f]; L.gen = 12; T.renderNow(); out.push(['蛇 ×12', document.getElementById('cv').toDataURL('image/jpeg', 0.85)]);
+    S.layers = keep; L.fx = []; L.gen = 0; T.panels(); T.renderNow();
+    return out;
+  });
+  const html = '<body style="background:#111;color:#ddd;font:13px sans-serif;display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:6px">' + sheet.map(([l, u]) => `<figure style="margin:0"><img src="${u}" style="width:100%"><figcaption>${l}</figcaption></figure>`).join('') + '</body>';
+  const sp = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  await sp.setContent(html); await sp.waitForTimeout(300);
+  await sp.screenshot({ path: path.join(OUT, 'devices.png'), fullPage: true }); await sp.close();
+
   // a composed example to look at
   await page.evaluate(() => {
     const T = window.__tsugime, S = T.S, E = T.E;
@@ -122,7 +164,8 @@ const mad = (x, y) => { let s = 0, k = 0; for (let i = 0; i < x.length; i++) { i
     b.crop = [0.4, 0.5, 0.45, 0.6]; b.pos = [0.33, 0.42]; b.rot = -14; b.scale = 1.1; b.blend = 'lighten'; b.fx = [E.newFx('cuts'), E.newFx('tone')]; b.fx[0].p.n = 4; b.fx[0].p.off = 0.35; b.fx[1].p.hue = 215;
     c.crop = [0.5, 0.55, 0.7, 0.75]; c.pos = [0.62, 0.55]; c.rot = 18; c.scale = 0.9; c.mask = { k: 'luma', th: 0.12, soft: 0.06, inv: false };
     c.fx = [c.fx[0] || E.newFx('drag'), E.newFx('shift')]; c.fx[1].p.amt = 0.12;
-    S.sel = 2; T.panels(); T.commit(); T.renderNow();
+    a.fx.push(Object.assign(E.newFx('perturb'), {})); a.fx[2].p.to = 0.4;
+    S.sel = 0; T.panels(); T.commit(); T.renderNow();
   });
   await page.waitForTimeout(150);
   await page.screenshot({ path: path.join(OUT, 'desktop.png') });

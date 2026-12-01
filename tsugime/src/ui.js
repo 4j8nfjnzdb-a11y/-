@@ -231,13 +231,52 @@ function renderSel() {
   const list = h('div', 'fxList');
   L.fx.forEach((fx, i) => list.appendChild(fxCard(L, fx, i)));
   if (!L.fx.length) list.appendChild(h('p', 'note', 'まだありません。下から足すと、この層だけに効きます。'));
-  const add = h('div', 'addFx');
-  for (const t of E.FX_ORDER) {
-    const b = h('button', 'btn small', '+ ' + E.FX[t].name); b.type = 'button';
-    b.onclick = () => { L.fx.push(E.newFx(t)); renderSel(); renderLayers(); req(); commit(); };
-    add.appendChild(b);
+  const add = h('div', 'addGroups');
+  for (const [grp, label] of [['form', '形と光'], ['sound', '音のアプリから']]) {
+    const row = h('div', 'addFx'); row.appendChild(h('span', 'addLb', label));
+    for (const t of E.FX_ORDER) {
+      if (E.FX[t].group !== grp) continue;
+      const b = h('button', 'btn small', '+ ' + E.FX[t].name); b.type = 'button';
+      b.onclick = () => { L.fx.push(E.newFx(t, E.sources.length)); renderSel(); renderLayers(); req(); commit(); };
+      row.appendChild(b);
+    }
+    add.appendChild(row);
   }
   c.append(list, add); box.appendChild(c);
+
+  // feedback: the chain's output through the chain again
+  const fb = h('div', 'sect'); fb.appendChild(h('h3', '', '出力を入力に戻す'));
+  fb.appendChild(h('p', 'note', 'この層のエフェクトの並びを、出てきた絵にもう一度通します。回すと一回ずつ増えて、どんどん崩れていきます。止めればそこで止まり、同じ回数なら同じ絵になります。'));
+  const genF = fader('繰り返し', { min: 0, max: 300, def: 0, int: 1 }, () => L.gen || 0, (v) => { L.gen = v; });
+  ui.genFader = genF;
+  const run = h('button', 'btn small', running.has(L) ? '止める' : '回す'); run.type = 'button'; run.setAttribute('aria-pressed', String(running.has(L)));
+  run.onclick = () => toggleRun(L);
+  const row2 = h('div', 'row'); row2.appendChild(run);
+  fb.append(genF, row2); box.appendChild(fb);
+}
+
+/* 回す: one more generation per frame until stopped (or 300) */
+const running = new Set();
+let runTimer = 0;
+function toggleRun(L) {
+  if (running.has(L)) { running.delete(L); commit(); }
+  else {
+    if (!L.fx.some((f) => f.on)) { msg('エフェクトが入っていないので、回しても変わりません。'); return; }
+    running.add(L); if (!runTimer) runTimer = requestAnimationFrame(runStep);
+  }
+  renderSel();
+}
+function runStep() {
+  runTimer = 0;
+  for (const L of [...running]) {
+    if (!S.layers.includes(L)) { running.delete(L); continue; }
+    L.gen = (L.gen || 0) + 1;
+    if (L.gen >= 300) running.delete(L);
+  }
+  pending = false; draw();
+  if (ui.genFader) ui.genFader.refresh();
+  if (running.size) runTimer = requestAnimationFrame(runStep);
+  else { renderSel(); commit(); }
 }
 function fxCard(L, fx, i) {
   const d = E.FX[fx.t], card = h('div', 'fx' + (fx.on ? '' : ' off'));
@@ -251,9 +290,28 @@ function fxCard(L, fx, i) {
   const del = h('button', 'btn x', '×'); del.type = 'button'; del.title = '外す';
   del.onclick = () => { L.fx.splice(i, 1); renderSel(); renderLayers(); req(); commit(); };
   head.append(on, up, dn, del); card.appendChild(head);
+  if (d.from) card.appendChild(h('p', 'from', d.from));
   card.appendChild(h('p', 'note', d.note));
-  const fs = h('div', 'faders');
-  for (const s of d.params) fs.appendChild(fader(s[1], spec(s), () => fx.p[s[0]], (v) => { fx.p[s[0]] = v; }));
+  if (fx.o && 'ord' in fx.o) {
+    const seg = h('div', 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', '読む順番');
+    seg.appendChild(h('span', 'segLb', '読む順番'));
+    for (const [k, t] of E.ORDERS) {
+      const b = h('button', '', t); b.type = 'button'; b.setAttribute('aria-pressed', String(fx.o.ord === k));
+      b.onclick = () => { fx.o.ord = k; renderSel(); req(); commit(); }; seg.appendChild(b);
+    }
+    card.appendChild(seg);
+  }
+  if (fx.o && 'src' in fx.o) {
+    const sel = h('select'); sel.setAttribute('aria-label', '相手の写真');
+    sel.innerHTML = E.sources.map((s, j) => `<option value="${j}">写真${j + 1}</option>`).join('');
+    sel.value = String(Math.min(fx.o.src, E.sources.length - 1));
+    sel.onchange = () => { fx.o.src = +sel.value; req(); commit(); };
+    const lab = h('label', 'inline', '相手 '); lab.appendChild(sel); card.appendChild(lab);
+  }
+  // 粗さ and 範囲 belong with the reading order; the device's own faders follow
+  const shared = h('div', 'faders shared'), fs = h('div', 'faders');
+  for (const s of d.params) (['R', 'from', 'to'].includes(s[0]) ? shared : fs).appendChild(fader(s[1], spec(s), () => fx.p[s[0]], (v) => { fx.p[s[0]] = v; }));
+  if (shared.children.length) card.appendChild(shared);
   card.appendChild(fs);
   if (fx.t === 'shift') {
     const seg = h('div', 'seg');
@@ -328,7 +386,7 @@ cv.addEventListener('pointerdown', (e) => {
   if (pts.size > 1) return;
   // drag tool: paint into the last 引きずり of this layer, adding one if needed
   strokeFx = [...L.fx].reverse().find((f) => f.t === 'drag');
-  if (!strokeFx) { strokeFx = E.newFx('drag'); L.fx.push(strokeFx); renderSel(); renderLayers(); msg(layerLabel(S.sel) + 'に引きずりを足しました。'); }
+  if (!strokeFx) { strokeFx = E.newFx('drag', E.sources.length); L.fx.push(strokeFx); renderSel(); renderLayers(); msg(layerLabel(S.sel) + 'に引きずりを足しました。'); }
   const p = docPt(e);
   stroke = { m: ui.mode, r: ui.brush.r, k: ui.brush.k, pts: [p.u, p.v] };
   strokeFx.strokes.push(stroke); strokeFx.__v++;
