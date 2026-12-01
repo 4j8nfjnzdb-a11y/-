@@ -9,6 +9,7 @@
       <div class="stage" id="stage">
         <canvas id="cv" width="800" height="800"></canvas>
         <div class="brushRing" id="ring" hidden></div>
+        <svg class="ov" id="ov" aria-hidden="true" hidden></svg>
         <div class="empty" id="empty">
           <b>写真を入れてください</b>
           <p>何枚でも入ります。最初の一枚が地いっぱいの層になり、次からは切り出した層として重なります。ここへドロップしても入ります。</p>
@@ -30,6 +31,10 @@
           <button type="button" data-mode="blo" aria-pressed="false">ふくらます</button>
         </div>
         <div class="brush" id="brush" hidden></div>
+        <div class="row" id="regionBar" hidden>
+          <button class="btn primary" type="button" id="regDone">描き終える</button>
+          <button class="btn" type="button" id="regBack">角を一つ戻す</button>
+        </div>
         <p class="hint" id="toolHint">選んだ層を指でドラッグして動かします。二本指でつまむと大きさと向きが変わります。</p>
         <div class="row">
           <button class="btn" type="button" id="undo">戻す</button>

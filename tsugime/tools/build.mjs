@@ -15,6 +15,7 @@ ${rd('src/body.html')}
 <script>
 ${rd('src/engine.js')}
 ${rd('src/streams.js')}
+${rd('src/trio.js')}
 ${rd('src/ui.js')}
 </script>
 `;

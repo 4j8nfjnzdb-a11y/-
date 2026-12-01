@@ -396,5 +396,5 @@ E.register('erode', {
   return dst;
 });
 
-E.ORDERS = ORDERS;
+Object.assign(E, { ORDERS, hash, grid, orderFor, copyCell, smallLum, sampleSmall, coverOf, boxBlur });
 })();

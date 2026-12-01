@@ -51,7 +51,9 @@ function newFx(t, srcCount) {
   for (const s of d.params) p[s[0]] = s[4];
   const fx = { t, on: true, p };
   if (d.opts) fx.o = Object.assign({}, d.opts);
-  if (fx.o && 'src' in fx.o && fx.o.src < 0) fx.o.src = Math.max(0, (srcCount || sources.length) - 1);
+  const n = srcCount || sources.length;
+  if (fx.o && 'src' in fx.o && fx.o.src < 0) fx.o.src = Math.max(0, n - 1);
+  if (fx.o && 'srcs' in fx.o) fx.o.srcs = [-1, n > 1 ? 1 : 0, n > 2 ? 2 : n > 1 ? 1 : 0];
   if (t === 'drag') fx.strokes = [];
   fx.__v = 0;
   return fx;
@@ -375,7 +377,36 @@ const RUN = { drag: fxDrag, refl: fxRefl, shift: fxShift, cuts: fxCuts, tone: fx
 /* ---------------- rendering with per-stage caches ---------------- */
 const caches = new WeakMap();
 const r4 = (v) => Math.round(v * 1e4) / 1e4;
-function fxKey(fx) { return JSON.stringify([fx.t, fx.on, fx.p, fx.o || 0, fx.t === 'drag' ? [fx.__v, fx.__reset || 0] : 0]); }
+function fxKey(fx) { return JSON.stringify([fx.t, fx.on, fx.p, fx.o || 0, fx.t === 'drag' ? [fx.__v, fx.__reset || 0] : 0, fx.reg && fx.reg.pts.length >= 6 ? fx.reg : 0]); }
+/* 領域: a polygon drawn on the picture limits a device to inside (or outside) it */
+const maskCache = new Map();
+function regionMask(reg, W, H) {
+  const key = W + 'x' + H + (reg.inv ? 'i' : '') + reg.pts.join(',');
+  let m = maskCache.get(key);
+  if (m) return m;
+  const cv = mk(W, H), g = cv.getContext('2d');
+  g.fillStyle = '#fff'; g.beginPath();
+  for (let i = 0; i < reg.pts.length; i += 2) g[i ? 'lineTo' : 'moveTo'](reg.pts[i] * W, reg.pts[i + 1] * H);
+  g.closePath(); g.fill();
+  const d = g.getImageData(0, 0, W, H).data;
+  m = new Uint8Array(W * H);
+  for (let i = 0; i < m.length; i++) m[i] = reg.inv ? 255 - d[i * 4 + 3] : d[i * 4 + 3];
+  if (maskCache.size > 8) maskCache.delete(maskCache.keys().next().value);
+  maskCache.set(key, m);
+  return m;
+}
+function runFx(fx, buf, W, H, info) {
+  const o = RUN[fx.t](fx, buf, W, H, info);
+  if (!fx.reg || fx.reg.pts.length < 6 || o === buf) return o;
+  const m = regionMask(fx.reg, W, H), d = new Uint8ClampedArray(o.length);
+  for (let q = 0; q < m.length; q++) {
+    const a = m[q], i = q * 4;
+    if (a === 255) { d[i] = o[i]; d[i + 1] = o[i + 1]; d[i + 2] = o[i + 2]; d[i + 3] = o[i + 3]; }
+    else if (a === 0) { d[i] = buf[i]; d[i + 1] = buf[i + 1]; d[i + 2] = buf[i + 2]; d[i + 3] = buf[i + 3]; }
+    else { const t = a / 255; for (let c = 0; c < 4; c++) d[i + c] = buf[i + c] + (o[i + c] - buf[i + c]) * t; }
+  }
+  return d;
+}
 
 /* per layer, stage caches for up to two sizes (the preview and one other);
    keep=false (export) computes straight through and keeps nothing */
@@ -403,7 +434,7 @@ function layerStages(L, doc, W, H, keep = true) {
     c.keys.length = i; c.bufs.length = i;
     const prev = c.bufs[i - 1];
     c.keys[i] = key;
-    c.bufs[i] = fx.on && prev ? RUN[fx.t](fx, prev, W, H, info) : prev;
+    c.bufs[i] = fx.on && prev ? runFx(fx, prev, W, H, info) : prev;
   }
   c.keys.length = i + 1; c.bufs.length = i + 1;
   let last = c.bufs[i];
@@ -412,7 +443,7 @@ function layerStages(L, doc, W, H, keep = true) {
   const gens = Math.max(0, Math.round(L.gen || 0));
   if (gens > 0 && last && L.fx.some((f) => f.on)) {
     if (c.gKey !== key || !(c.gN <= gens)) { c.gKey = key; c.gN = 0; c.gBuf = last; }
-    while (c.gN < gens) { let b = c.gBuf; for (const fx of L.fx) if (fx.on) b = RUN[fx.t](fx, b, W, H, info); c.gBuf = b; c.gN++; }
+    while (c.gN < gens) { let b = c.gBuf; for (const fx of L.fx) if (fx.on) b = runFx(fx, b, W, H, info); c.gBuf = b; c.gN++; }
     last = c.gBuf;
   }
   key = key + '#' + gens;
@@ -474,6 +505,7 @@ function serialize(S) {
         const e = [fx.t, p];
         if (fx.o) e.push(fx.o);
         if (fx.t === 'drag') e.push(fx.strokes.map((s) => [MODES.indexOf(s.m), R(s.r, 4), R(s.k, 2), ...s.pts.map((v) => R(v, 4))]));
+        if (fx.reg && fx.reg.pts.length >= 6) e.push(['reg', fx.reg.inv ? 1 : 0, ...fx.reg.pts.map((v) => R(v, 4))]);
         if (!fx.on) e.push('off');
         return e;
       });
@@ -490,6 +522,7 @@ function quantize(S) {
     for (const fx of L.fx) {
       for (const k in fx.p) fx.p[k] = R(fx.p[k]);
       if (L.gen) L.gen = Math.round(L.gen);
+      if (fx.reg) fx.reg.pts = fx.reg.pts.map((v) => R(v, 4));
       if (fx.t !== 'drag') continue;
       let ch = false;
       for (const s of fx.strokes) {
@@ -522,8 +555,12 @@ function deserialize(o) {
         if ('dir' in fx.o) fx.o.dir = o.dir === 'v' ? 'v' : 'h';
         if ('ord' in fx.o && ['row', 'snake', 'col', 'hil', 'lum'].includes(o.ord)) fx.o.ord = o.ord;
         if ('src' in fx.o && typeof o.src === 'number') fx.o.src = clamp(o.src | 0, 0, 999);
+        if ('srcs' in fx.o && Array.isArray(o.srcs) && o.srcs.length === 3) fx.o.srcs = o.srcs.map((v) => (typeof v === 'number' ? clamp(v | 0, -1, 999) : -1));
+        if ('link' in fx.o) fx.o.link = !!o.link;
         k++;
       }
+      const rg = e.find((x) => Array.isArray(x) && x[0] === 'reg');
+      if (rg && rg.length >= 8) fx.reg = { inv: !!rg[1], pts: rg.slice(2).map((v) => num(v, 0.5, -1, 2)) };
       if (fx.t === 'drag' && Array.isArray(e[k])) {
         fx.strokes = e[k].filter((s) => Array.isArray(s) && s.length >= 5).map((s) => ({ m: MODES[s[0]] || 'push', r: num(s[1], 0.05, 0.002, 1), k: num(s[2], 0.5, 0, 1), pts: s.slice(3).map((v) => num(v, 0, -1, 3)) }));
         k++;

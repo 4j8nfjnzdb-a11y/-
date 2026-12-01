@@ -31,10 +31,34 @@ function fitPreview() {
   cv.style.width = Math.round(cw) + 'px'; cv.style.height = Math.round(ch) + 'px';
 }
 function req() { if (!pending) { pending = true; requestAnimationFrame(draw); } }
+/* while a fader or the triangle is being dragged, draw at half size so the
+   hand is never held up by the computation; draw properly on release */
+let draft = 0, dcv = null;
+function beginDraft() { draft++; }
+function endDraft() { draft = Math.max(0, draft - 1); if (!draft) req(); }
 function draw() {
   pending = false;
-  if (ui.showA && ui.A) { ctx.fillStyle = S.bg; ctx.fillRect(0, 0, W, H); ctx.drawImage(ui.A, 0, 0, W, H); return; }
-  E.render(S, ctx, W, H, ghost);
+  if (ui.showA && ui.A) { ctx.fillStyle = S.bg; ctx.fillRect(0, 0, W, H); ctx.drawImage(ui.A, 0, 0, W, H); drawOverlay(); return; }
+  if (draft && !ghost) {
+    const dw = Math.max(16, Math.round(W / 2)), dh = Math.max(16, Math.round(H / 2));
+    if (!dcv || dcv.width !== dw || dcv.height !== dh) dcv = E.mk(dw, dh);
+    E.render(S, dcv.getContext('2d'), dw, dh, null);
+    ctx.imageSmoothingEnabled = true; ctx.drawImage(dcv, 0, 0, W, H);
+  } else E.render(S, ctx, W, H, ghost);
+  drawOverlay();
+}
+/* the outline of the region being drawn */
+function drawOverlay() {
+  const ov = $('ov'), fx = ui.tool === 'region' ? ui.regionFx : null;
+  // (an <svg> has no .hidden property; the attribute has to be set)
+  if (!fx || !fx.reg) { ov.innerHTML = ''; ov.setAttribute('hidden', ''); return; }
+  const cw = cv.clientWidth, ch = cv.clientHeight, P = fx.reg.pts;
+  ov.removeAttribute('hidden');
+  ov.style.left = cv.offsetLeft + 'px'; ov.style.top = cv.offsetTop + 'px'; ov.style.width = cw + 'px'; ov.style.height = ch + 'px';
+  ov.setAttribute('viewBox', `0 0 ${cw} ${ch}`);
+  let pts = '', dots = '';
+  for (let i = 0; i < P.length; i += 2) { const x = (P[i] * cw).toFixed(1), y = (P[i + 1] * ch).toFixed(1); pts += x + ',' + y + ' '; dots += `<circle cx="${x}" cy="${y}" r="${i ? 4 : 6}"/>`; }
+  ov.innerHTML = (P.length >= 6 ? `<polygon points="${pts}"/>` : `<polyline points="${pts}"/>`) + dots;
 }
 new ResizeObserver(() => { fitPreview(); req(); }).observe(stage);
 
@@ -102,20 +126,52 @@ function renderSrcs() {
 
 /* ---------------- faders ---------------- */
 function fmt(v, sp) { return sp.int ? String(Math.round(v)) : (Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2)); }
+/* A fader that can be grabbed anywhere along its track (the native slider
+   on iPhone moves only when its thin thumb is caught). Horizontal drags move
+   it; vertical ones still scroll the page; a tap jumps to the tapped place. */
 function fader(label, sp, get, set) {
   // sp: {min, max, def, log, int, unit}
-  const el = h('div', 'fd'), lb = h('button', 'lb', label), rg = h('input'), nm = h('input');
+  const el = h('div', 'fd'), lb = h('button', 'lb', label), tr = h('div', 'trk'), fill = h('div', 'fill'), knob = h('div', 'knob'), nm = h('input');
   lb.type = 'button'; lb.title = 'ダブルクリックで既定値 ' + fmt(sp.def, sp) + (sp.unit || '');
-  rg.type = 'range'; rg.min = 0; rg.max = 1000; rg.step = 1; rg.setAttribute('aria-label', label);
+  tr.append(fill, knob); tr.tabIndex = 0; tr.setAttribute('role', 'slider'); tr.setAttribute('aria-label', label);
   nm.type = 'number'; nm.inputMode = 'decimal'; nm.step = sp.int ? 1 : 0.01; nm.setAttribute('aria-label', label + 'の値');
-  const to = (v) => sp.log ? Math.log(v / sp.min) / Math.log(sp.max / sp.min) * 1000 : (v - sp.min) / (sp.max - sp.min) * 1000;
-  const from = (t) => { let v = sp.log ? sp.min * Math.pow(sp.max / sp.min, t / 1000) : sp.min + (sp.max - sp.min) * t / 1000; return sp.int ? Math.round(v) : v; };
-  const show = () => { const v = get(); rg.value = to(v); nm.value = fmt(v, sp); };
-  rg.oninput = () => { const v = from(+rg.value); set(v); nm.value = fmt(v, sp); req(); };
-  rg.onchange = () => commit();
-  nm.onchange = () => { let v = parseFloat(nm.value); if (!isFinite(v)) { show(); return; } v = clamp(sp.int ? Math.round(v) : v, sp.min, sp.max); set(v); show(); req(); commit(); };
-  lb.ondblclick = () => { set(sp.def); show(); req(); commit(); };
-  el.append(lb, rg, nm); show(); el.refresh = show;
+  const to01 = (v) => clamp(sp.log ? Math.log(v / sp.min) / Math.log(sp.max / sp.min) : (v - sp.min) / (sp.max - sp.min), 0, 1);
+  const from01 = (t) => { t = clamp(t, 0, 1); const v = sp.log ? sp.min * Math.pow(sp.max / sp.min, t) : sp.min + (sp.max - sp.min) * t; return sp.int ? Math.round(v) : v; };
+  const show = () => { const v = get(), t = to01(v) * 100; knob.style.left = t + '%'; fill.style.width = t + '%'; nm.value = fmt(v, sp); tr.setAttribute('aria-valuenow', fmt(v, sp)); };
+  const apply = (v) => { set(v); show(); req(); };
+  let drag = null;
+  tr.addEventListener('pointerdown', (e) => {
+    const r = tr.getBoundingClientRect();
+    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, r, live: e.pointerType !== 'touch' };
+    if (drag.live) { tr.setPointerCapture(e.pointerId); tr.classList.add('on'); beginDraft(); apply(from01((e.clientX - r.left) / r.width)); }
+  });
+  tr.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.live) {
+      const dx = Math.abs(e.clientX - drag.x0), dy = Math.abs(e.clientY - drag.y0);
+      if (dx < 5 || dx < dy) return;
+      drag.live = true; tr.setPointerCapture(e.pointerId); tr.classList.add('on'); beginDraft();
+    }
+    apply(from01((e.clientX - drag.r.left) / drag.r.width));
+  });
+  const end = (e, tap) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null; tr.classList.remove('on');
+    if (d.live) { endDraft(); commit(); }
+    else if (tap) { apply(from01((e.clientX - d.r.left) / d.r.width)); commit(); }
+  };
+  tr.addEventListener('pointerup', (e) => end(e, true));
+  tr.addEventListener('pointercancel', (e) => end(e, false));
+  tr.addEventListener('keydown', (e) => {
+    const dir = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    let v;
+    if (dir) { const before = get(); v = from01(to01(before) + dir * (e.shiftKey ? 0.1 : 0.01)); if (sp.int && v === Math.round(before)) v = clamp(Math.round(before) + dir, sp.min, sp.max); }
+    else if (e.key === 'Home') v = sp.min; else if (e.key === 'End') v = sp.max; else return;
+    e.preventDefault(); apply(v); commit();
+  });
+  nm.onchange = () => { let v = parseFloat(nm.value); if (!isFinite(v)) { show(); return; } v = clamp(sp.int ? Math.round(v) : v, sp.min, sp.max); apply(v); commit(); };
+  lb.ondblclick = () => { apply(sp.def); commit(); };
+  el.append(lb, tr, nm); show(); el.refresh = show;
   return el;
 }
 const spec = (s) => ({ min: s[2], max: s[3], def: s[4], ...(s[5] || {}) });
@@ -232,7 +288,7 @@ function renderSel() {
   L.fx.forEach((fx, i) => list.appendChild(fxCard(L, fx, i)));
   if (!L.fx.length) list.appendChild(h('p', 'note', 'まだありません。下から足すと、この層だけに効きます。'));
   const add = h('div', 'addGroups');
-  for (const [grp, label] of [['form', '形と光'], ['sound', '音のアプリから']]) {
+  for (const [grp, label] of [['form', '形と光'], ['sound', '音のアプリから'], ['trio', '三つから（三つの絵を同時に）']]) {
     const row = h('div', 'addFx'); row.appendChild(h('span', 'addLb', label));
     for (const t of E.FX_ORDER) {
       if (E.FX[t].group !== grp) continue;
@@ -308,11 +364,17 @@ function fxCard(L, fx, i) {
     sel.onchange = () => { fx.o.src = +sel.value; req(); commit(); };
     const lab = h('label', 'inline', '相手 '); lab.appendChild(sel); card.appendChild(lab);
   }
+  if (fx.o && fx.o.srcs) card.appendChild(trioBlock(fx, d));
   // 粗さ and 範囲 belong with the reading order; the device's own faders follow
   const shared = h('div', 'faders shared'), fs = h('div', 'faders');
-  for (const s of d.params) (['R', 'from', 'to'].includes(s[0]) ? shared : fs).appendChild(fader(s[1], spec(s), () => fx.p[s[0]], (v) => { fx.p[s[0]] = v; }));
+  for (const s of d.params) {
+    const sp = spec(s);
+    if (sp.pad || sp.trio != null) continue;
+    (['R', 'from', 'to'].includes(s[0]) ? shared : fs).appendChild(fader(s[1], sp, () => fx.p[s[0]], (v) => { fx.p[s[0]] = v; }));
+  }
   if (shared.children.length) card.appendChild(shared);
   card.appendChild(fs);
+  card.appendChild(regionRow(fx));
   if (fx.t === 'shift') {
     const seg = h('div', 'seg');
     for (const [k, t] of [['h', '横にずらす'], ['v', '縦にずらす']]) {
@@ -333,20 +395,105 @@ function fxCard(L, fx, i) {
   }
   return card;
 }
+/* the three corners, the triangle, and each corner's own amount */
+const cornerName = (k) => (k < 0 ? 'この層' : '写真' + (k + 1));
+function trioBlock(fx, d) {
+  const box = h('div', 'trio');
+  const row = h('div', 'corners');
+  fx.o.srcs.forEach((k, i) => {
+    const sel = h('select'); sel.setAttribute('aria-label', 'ABC'[i] + ' の絵');
+    sel.innerHTML = '<option value="-1">この層</option>' + E.sources.map((s, j) => `<option value="${j}">写真${j + 1}</option>`).join('');
+    sel.value = String(k < E.sources.length ? k : -1);
+    sel.onchange = () => { fx.o.srcs[i] = +sel.value; renderSel(); req(); commit(); };
+    const lab = h('label', 'inline', 'ABC'[i] + ' '); lab.appendChild(sel); row.appendChild(lab);
+  });
+  box.appendChild(row);
+  const wrap = h('div', 'padRow');
+  wrap.appendChild(triPad(fx));
+  const per = d.params.filter((s) => s[5] && s[5].trio != null), keys = per.map((s) => s[0]), fs = h('div', 'faders'), F = [];
+  per.forEach((s, i) => {
+    const f = fader('ABC'[i] + ' ' + s[1], spec(s), () => fx.p[s[0]], (v) => {
+      const dv = v - fx.p[s[0]]; fx.p[s[0]] = v;
+      if (fx.o.link) keys.forEach((k2, j) => { if (j !== i) { fx.p[k2] = clamp(fx.p[k2] + dv, 0, 1); F[j] && F[j].refresh(); } });
+    });
+    F.push(f); fs.appendChild(f);
+  });
+  const link = h('button', 'btn small', '三つを連動'); link.type = 'button'; link.setAttribute('aria-pressed', String(!!fx.o.link));
+  link.title = '一つを動かすと、ほかの二つも同じだけ動く';
+  link.onclick = () => { fx.o.link = !fx.o.link; link.setAttribute('aria-pressed', String(fx.o.link)); commit(); };
+  const side = h('div', 'perCol'); side.append(fs, link);
+  wrap.appendChild(side); box.appendChild(wrap);
+  return box;
+}
+function triPad(fx) {
+  const Wd = 200, Hd = 176, P = [[100, 14], [14, 162], [186, 162]];
+  const box = h('div', 'pad'), sv = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), read = h('p', 'padRead');
+  sv.setAttribute('viewBox', `0 0 ${Wd} ${Hd}`); sv.setAttribute('role', 'img'); sv.setAttribute('aria-label', '三つの割合（点を動かす）');
+  const ws = () => { const a = Math.max(0, fx.p.wa), b = Math.max(0, fx.p.wb), c = Math.max(0, 1 - fx.p.wa - fx.p.wb), t = a + b + c || 1; return [a / t, b / t, c / t]; };
+  function paint() {
+    const w = ws(), x = w[0] * P[0][0] + w[1] * P[1][0] + w[2] * P[2][0], y = w[0] * P[0][1] + w[1] * P[1][1] + w[2] * P[2][1];
+    sv.innerHTML = `<polygon points="${P.map((q) => q.join(',')).join(' ')}" class="tri"/>` +
+      P.map((q, i) => `<line x1="${x}" y1="${y}" x2="${q[0]}" y2="${q[1]}" class="spoke" style="opacity:${0.25 + 0.75 * w[i]}"/>`).join('') +
+      P.map((q, i) => `<text x="${q[0] + (i === 0 ? 10 : i === 1 ? -2 : 2)}" y="${q[1] + (i === 0 ? 4 : 12)}" text-anchor="${i === 1 ? 'start' : i === 2 ? 'end' : 'start'}" class="cn">${'ABC'[i]}</text>`).join('') +
+      `<circle cx="${x}" cy="${y}" r="9" class="pt"/>`;
+    read.textContent = w.map((v, i) => 'ABC'[i] + '（' + cornerName(fx.o.srcs[i]) + '）' + Math.round(v * 100) + '%').join('　');
+  }
+  function at(e) {
+    const r = sv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * Wd, y = (e.clientY - r.top) / r.height * Hd;
+    const [A, B, C] = P, den = (B[1] - C[1]) * (A[0] - C[0]) + (C[0] - B[0]) * (A[1] - C[1]);
+    let a = ((B[1] - C[1]) * (x - C[0]) + (C[0] - B[0]) * (y - C[1])) / den, b = ((C[1] - A[1]) * (x - C[0]) + (A[0] - C[0]) * (y - C[1])) / den, c = 1 - a - b;
+    a = Math.max(0, a); b = Math.max(0, b); c = Math.max(0, c); const t = a + b + c || 1;
+    fx.p.wa = a / t; fx.p.wb = b / t; paint(); req();
+  }
+  let on = false;
+  sv.addEventListener('pointerdown', (e) => { on = true; sv.setPointerCapture(e.pointerId); beginDraft(); at(e); });
+  sv.addEventListener('pointermove', (e) => { if (on) at(e); });
+  const up = () => { if (!on) return; on = false; endDraft(); commit(); };
+  sv.addEventListener('pointerup', up); sv.addEventListener('pointercancel', up);
+  paint(); box.append(sv, read);
+  return box;
+}
+/* 領域: draw a polygon on the picture; the device works only inside it */
+function regionRow(fx) {
+  const row = h('div', 'row regRow'), n = fx.reg ? Math.floor(fx.reg.pts.length / 2) : 0;
+  row.appendChild(h('span', 'note', n >= 3 ? '領域：' + n + ' 角形の' + (fx.reg.inv ? '外側' : '内側') : '領域：全体'));
+  const draw_ = h('button', 'btn small', n >= 3 ? '描き直す' : '領域を描く'); draw_.type = 'button';
+  draw_.onclick = () => { fx.reg = { pts: [], inv: fx.reg ? fx.reg.inv : false }; ui.regionFx = fx; setTool('region'); req(); };
+  row.appendChild(draw_);
+  if (n >= 3) {
+    const inv = h('button', 'btn small', '外側に効かせる'); inv.type = 'button'; inv.setAttribute('aria-pressed', String(!!fx.reg.inv));
+    inv.onclick = () => { fx.reg.inv = !fx.reg.inv; renderSel(); req(); commit(); };
+    const del = h('button', 'btn small', '領域を消す'); del.type = 'button';
+    del.onclick = () => { fx.reg = null; renderSel(); req(); commit(); };
+    row.append(inv, del);
+  }
+  return row;
+}
+function finishRegion() {
+  const fx = ui.regionFx;
+  if (fx && fx.reg && fx.reg.pts.length < 6) fx.reg = null;
+  ui.regionFx = null; setTool('move'); renderSel(); req(); commit();
+}
+$('regDone').onclick = finishRegion;
+$('regBack').onclick = () => { const fx = ui.regionFx; if (fx && fx.reg) { fx.reg.pts.length = Math.max(0, fx.reg.pts.length - 2); req(); } };
 function panels() { renderSrcs(); renderLayers(); renderSel(); }
 
 /* ---------------- tools on the picture ---------------- */
 const HINTS = {
   move: '選んだ層を指でドラッグして動かします。二本指でつまむと大きさと向きが変わります。',
   drag: '選んだ層の上をなぞって画素を引きずります。ねじる・つまむ・ふくらますは、押さえている間ずっと効きます。',
+  region: '絵をタップして角を置きます。三つ以上置くと、その多角形の中だけにエフェクトが効きます。最初の点をもう一度タップするか「描き終える」で終わります。',
 };
 function setTool(t) {
+  if (ui.tool === 'region' && t !== 'region' && ui.regionFx) { const fx = ui.regionFx; ui.regionFx = null; if (fx.reg && fx.reg.pts.length < 6) fx.reg = null; renderSel(); commit(); }
   ui.tool = t;
   document.querySelectorAll('[data-tool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === t)));
   $('modes').hidden = $('brush').hidden = t !== 'drag';
+  $('regionBar').hidden = t !== 'region';
   $('toolHint').textContent = HINTS[t];
-  stage.classList.toggle('dragTool', t === 'drag'); stage.classList.toggle('moveTool', t === 'move');
+  stage.classList.toggle('dragTool', t === 'drag'); stage.classList.toggle('moveTool', t === 'move'); stage.classList.toggle('regionTool', t === 'region');
   if (t !== 'drag') $('ring').hidden = true;
+  drawOverlay();
 }
 document.querySelectorAll('[data-tool]').forEach((b) => { b.onclick = () => setTool(b.dataset.tool); });
 document.querySelectorAll('[data-mode]').forEach((b) => {
@@ -379,6 +526,12 @@ function startMove() {
 }
 cv.addEventListener('pointerdown', (e) => {
   if (!S.layers.length) return;
+  if (ui.tool === 'region') {
+    const fx = ui.regionFx; if (!fx) return;
+    const p = docPt(e), P = fx.reg.pts, r = cv.getBoundingClientRect();
+    if (P.length >= 6 && Math.hypot((p.fx - P[0]) * r.width, (p.fy - P[1]) * r.height) < 14) { finishRegion(); return; }
+    P.push(clamp(p.fx, 0, 1), clamp(p.fy, 0, 1)); req(); return;
+  }
   cv.setPointerCapture(e.pointerId);
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   const L = selL(); if (!L) return;

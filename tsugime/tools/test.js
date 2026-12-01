@@ -47,7 +47,7 @@ const mad = (x, y) => { let s = 0, k = 0; for (let i = 0; i < x.length; i++) { i
   test('picture is drawn', base.some((v, i) => i % 4 !== 3 && v > 40));
 
   // each effect changes the selected layer, deterministically
-  for (const t of ['refl', 'shift', 'cuts', 'tone', 'perturb', 'evisc', 'ouro', 'qyr', 'stutter', 'bind', 'mebuki', 'erode']) {
+  for (const t of ['refl', 'shift', 'cuts', 'tone', 'perturb', 'evisc', 'ouro', 'qyr', 'stutter', 'bind', 'mebuki', 'erode', 'weave', 'hop', 'grains3', 'territory']) {
     const r = await page.evaluate(([t, G]) => {
       const T = window.__tsugime, L = T.S.layers[1];
       L.fx = [T.E.newFx(t, T.E.sources.length)]; T.panels(); T.renderNow();
@@ -114,6 +114,53 @@ const mad = (x, y) => { let s = 0, k = 0; for (let i = 0; i < x.length; i++) { i
   const full = await page.evaluate(() => { const T = window.__tsugime; const t0 = performance.now(); const c = T.renderFull(); return [c.width, c.height, Math.round(performance.now() - t0)]; });
   test('full-size render', full[0] === 1600, `${full[0]}×${full[1]} in ${full[2]} ms`);
 
+  // faders: grabbed anywhere on the track with the mouse
+  await page.evaluate(() => { const T = window.__tsugime; T.S.sel = 0; T.panels(); });
+  const opT = page.locator('#selBox .fd', { hasText: '不透明度' }).locator('.trk');
+  await opT.scrollIntoViewIfNeeded();
+  const ob = await opT.boundingBox();
+  await page.mouse.move(ob.x + ob.width * 0.9, ob.y + ob.height / 2); await page.mouse.down();
+  await page.mouse.move(ob.x + ob.width * 0.5, ob.y + ob.height / 2, { steps: 5 }); await page.mouse.move(ob.x + ob.width * 0.3, ob.y + ob.height / 2, { steps: 5 }); await page.mouse.up();
+  const op = await page.evaluate(() => window.__tsugime.S.layers[0].op);
+  test('fader follows a drag along its track', Math.abs(op - 0.3) < 0.03, 'op ' + op);
+  await page.evaluate(() => { const T = window.__tsugime; T.S.layers[0].op = 1; T.panels(); T.commit(); });
+
+  // the triangle: dragging to corner B gives B everything
+  await page.evaluate(() => { const T = window.__tsugime, L = T.S.layers[0]; L.fx = [T.E.newFx('weave', T.E.sources.length)]; T.panels(); });
+  const pad = page.locator('#selBox .pad svg'); await pad.scrollIntoViewIfNeeded();
+  const pb = await pad.boundingBox();
+  await page.mouse.move(pb.x + pb.width * 0.5, pb.y + pb.height * 0.6); await page.mouse.down();
+  await page.mouse.move(pb.x + pb.width * 0.02, pb.y + pb.height * 0.98, { steps: 6 }); await page.mouse.up();
+  const wv = await page.evaluate(() => { const f = window.__tsugime.S.layers[0].fx[0]; return [f.p.wa, f.p.wb, f.o.srcs]; });
+  test('triangle drag to B', wv[1] > 0.95 && wv[0] < 0.05, JSON.stringify(wv));
+
+  // 領域: a triangle drawn on the picture; outside it nothing changes
+  await page.evaluate(() => { const T = window.__tsugime, L = T.S.layers[0], f = T.E.newFx('perturb'); f.p.jump = 0.9; f.o.ord = 'row'; L.fx = [f]; T.panels(); T.renderNow(); });
+  const plain = await page.evaluate((G) => { const T = window.__tsugime, L = T.S.layers[0], f = L.fx[0]; f.on = false; T.renderNow(); const a = eval(G)(64); f.on = true; T.renderNow(); return a; }, GRAB);
+  await page.locator('#selBox button', { hasText: '領域を描く' }).first().click();
+  const cb = await page.locator('#cv').boundingBox();
+  for (const [x, y] of [[0.1, 0.1], [0.45, 0.1], [0.1, 0.45]]) await page.mouse.click(cb.x + cb.width * x, cb.y + cb.height * y);
+  await page.mouse.click(cb.x + cb.width * 0.1 + 2, cb.y + cb.height * 0.1 + 1);
+  await page.waitForTimeout(100);
+  const rg = await page.evaluate((G) => { const T = window.__tsugime, f = T.S.layers[0].fx[0]; T.renderNow(); return { pts: f.reg && f.reg.pts.length, tool: T.ui.tool, img: eval(G)(64) }; }, GRAB);
+  let inside = 0, outside = 0;
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { const i = (y * 64 + x) * 4, d = Math.abs(rg.img[i] - plain[i]) + Math.abs(rg.img[i + 1] - plain[i + 1]); if (x > 8 && y > 8 && x + y < 32) inside += d; else if (x + y > 64 * 0.62 || x < 5 || y < 5) outside += d; }
+  test('region closes on the first point and limits the device', rg.pts === 6 && rg.tool === 'move' && inside > 500 && outside === 0, JSON.stringify({ pts: rg.pts, tool: rg.tool, inside, outside }));
+
+  // the three-picture devices and regions survive the state text
+  const rt3 = await page.evaluate((G) => {
+    const T = window.__tsugime, E = T.E, grab = eval(G), L = T.S.layers[0];
+    const w = E.newFx('weave', 3); w.p.wa = 0.2; w.p.wb = 0.5; w.p.kb = 0.6; w.o.ord = 'lum'; w.o.link = true;
+    L.fx.push(w, E.newFx('territory', 3)); T.panels(); T.commit(); T.renderNow();
+    const a = grab(96), txt = document.getElementById('stateText').value;
+    T.load(JSON.parse(txt)); T.renderNow(); const b = grab(96);
+    let d = 0; for (let i = 0; i < a.length; i++) d = Math.max(d, Math.abs(a[i] - b[i]));
+    const L2 = T.S.layers[0]; const ok = L2.fx[0].reg && L2.fx[0].reg.pts.length === 6 && L2.fx[1].o.ord === 'lum' && L2.fx[1].o.link === true;
+    L2.fx = []; T.panels(); T.commit(); T.renderNow();
+    return { d, ok };
+  }, GRAB);
+  test('three-picture devices and regions round-trip', rt3.d <= 2 && rt3.ok, JSON.stringify(rt3));
+
   // 範囲: cells outside the reading range stay as they were
   const rng = await page.evaluate((G) => {
     const T = window.__tsugime, E = T.E, S = T.S, keep = S.layers.slice(), L = keep[0], grab = eval(G);
@@ -147,6 +194,10 @@ const mad = (x, y) => { let s = 0, k = 0; for (let i = 0; i < x.length; i++) { i
     run('なし', []);
     for (const t of E.FX_ORDER) if (t !== 'drag') run(E.FX[t].name, [E.newFx(t, E.sources.length)]);
     for (const o of ['snake', 'col', 'hil', 'lum']) { const f = E.newFx('perturb'); f.o.ord = o; run('撹乱 ' + o, [f]); }
+    { const f = E.newFx('weave', 3); f.o.ord = 'lum'; f.p.even = 1; f.p.seg = 40000; run('綴れ織り 明るさ三分割', [f]); }
+    { const f = E.newFx('weave', 3); f.p.kb = 0.5; run('綴れ織り B だけずれ', [f]); }
+    { const f = E.newFx('hop', 3); f.p.ka = 0; f.p.kb = 0; f.p.kc = 0.8; run('跳び移り C だけ跳ぶ', [f]); }
+    { const f = E.newFx('territory', 3); f.p.steps = 40; run('陣地 歩み40', [f]); }
     const f = E.newFx('ouro'); L.fx = [f]; L.gen = 12; T.renderNow(); out.push(['蛇 ×12', document.getElementById('cv').toDataURL('image/jpeg', 0.85)]);
     S.layers = keep; L.fx = []; L.gen = 0; T.panels(); T.renderNow();
     return out;
@@ -182,6 +233,13 @@ const mad = (x, y) => { let s = 0, k = 0; for (let i = 0; i < x.length; i++) { i
   await ph.evaluate(`(${PAINT})()`);
   await ph.evaluate((txt) => { const T = window.__tsugime; T.load(JSON.parse(txt)); T.commit(); T.renderNow(); }, stateTxt);
   await ph.waitForTimeout(200);
+  await ph.evaluate(() => { const T = window.__tsugime; T.S.sel = 0; T.panels(); });
+  const t2 = ph.locator('#selBox .fd', { hasText: '不透明度' }).locator('.trk'); await t2.scrollIntoViewIfNeeded();
+  const tb = await t2.boundingBox();
+  await ph.touchscreen.tap(tb.x + tb.width * 0.25, tb.y + tb.height / 2);
+  const op2 = await ph.evaluate(() => window.__tsugime.S.layers[0].op);
+  test('phone: tapping a fader track sets it there', Math.abs(op2 - 0.25) < 0.04, 'op ' + op2);
+  await ph.evaluate(() => { const T = window.__tsugime; T.S.layers[0].op = 1; T.panels(); T.commit(); });
   const ow = await ph.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   test('phone: no sideways scroll', ow <= 0, 'overflow ' + ow);
   await ph.screenshot({ path: path.join(OUT, 'phone.png') });
