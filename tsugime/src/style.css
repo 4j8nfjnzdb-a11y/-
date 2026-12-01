@@ -151,3 +151,10 @@ textarea{width:100%;background:var(--well);border:1px solid var(--line2);border-
 .perCol{display:flex;flex-direction:column;gap:6px;align-items:flex-start;align-self:stretch}
 .perCol .faders{align-self:stretch}
 .regRow{padding-top:4px;border-top:1px dashed var(--line)}
+
+.ov line.cut{stroke:#fff;stroke-width:2;stroke-dasharray:7 5;filter:drop-shadow(0 0 1px #000)}
+.cutBlock{display:flex;flex-direction:column;gap:10px}
+.cutSect{display:flex;flex-direction:column;gap:6px;padding-top:8px;border-top:1px dashed var(--line2)}
+.cutSect h4{margin:0;font-size:12.5px;color:var(--dim);font-weight:700}
+.fig{display:flex;flex-direction:column;gap:4px;padding:6px 0}
+.eq{margin:0;font:12.5px/1.5 ui-monospace,"SF Mono",Menlo,monospace;color:var(--ink);overflow-wrap:anywhere}

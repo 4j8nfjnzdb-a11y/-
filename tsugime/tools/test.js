@@ -47,7 +47,7 @@ const mad = (x, y) => { let s = 0, k = 0; for (let i = 0; i < x.length; i++) { i
   test('picture is drawn', base.some((v, i) => i % 4 !== 3 && v > 40));
 
   // each effect changes the selected layer, deterministically
-  for (const t of ['refl', 'shift', 'cuts', 'tone', 'perturb', 'evisc', 'ouro', 'qyr', 'stutter', 'bind', 'mebuki', 'erode', 'weave', 'hop', 'grains3', 'territory']) {
+  for (const t of ['refl', 'shift', 'cuts', 'tone', 'perturb', 'evisc', 'ouro', 'qyr', 'stutter', 'bind', 'mebuki', 'erode', 'weave', 'hop', 'grains3', 'territory', 'cutout']) {
     const r = await page.evaluate(([t, G]) => {
       const T = window.__tsugime, L = T.S.layers[1];
       L.fx = [T.E.newFx(t, T.E.sources.length)]; T.panels(); T.renderNow();
@@ -161,6 +161,43 @@ const mad = (x, y) => { let s = 0, k = 0; for (let i = 0; i < x.length; i++) { i
   }, GRAB);
   test('three-picture devices and regions round-trip', rt3.d <= 2 && rt3.ok, JSON.stringify(rt3));
 
+  // 切り抜きの式: 変化 0 reassembles the picture; 変化 1 is a figure; 回す moves 変化
+  const co = await page.evaluate((G) => {
+    const T = window.__tsugime, E = T.E, S = T.S, keep = S.layers.slice(), L = keep[0], grab = eval(G);
+    S.layers = [L]; L.fx = []; T.renderNow(); const a = grab(64);
+    const f = E.newFx('cutout', E.sources.length); L.fx = [f]; T.renderNow(); const b = grab(64);
+    f.p.v = 1; T.renderNow(); const c = grab(64);
+    let dab = 0, dac = 0; for (let i = 0; i < a.length; i++) { if (i % 4 === 3) continue; dab += Math.abs(a[i] - b[i]); dac += Math.abs(a[i] - c[i]); }
+    f.p.v = 0; S.layers = keep; T.panels(); T.renderNow();
+    return [dab / a.length / 255, dac / a.length / 255, f.o.srcs];
+  }, GRAB);
+  test('切り抜きの式: 変化 0 is close to the picture, 変化 1 is far from it', co[0] < 0.03 && co[1] > co[0] * 3, JSON.stringify(co));
+  await page.evaluate(() => { const T = window.__tsugime; T.S.sel = 0; T.S.layers[0].fx = [T.E.newFx('cutout', T.E.sources.length)]; T.panels(); });
+  const playB = page.locator('#selBox .cutBlock button', { hasText: '回す' }); await playB.scrollIntoViewIfNeeded(); await playB.click();
+  await page.waitForTimeout(900);
+  await page.locator('#selBox .cutBlock button', { hasText: '止める' }).click();
+  const pv = await page.evaluate(() => window.__tsugime.S.layers[0].fx[0].p.v);
+  test('回す moves 変化 and 止める stops it', pv > 0.03 && pv < 1, 'v ' + pv);
+  await page.evaluate(() => { const T = window.__tsugime; T.S.layers[0].fx = []; T.panels(); T.commit(); T.renderNow(); });
+
+  // 鋏: a line across the top piece cuts it in two; the cut survives the state text
+  await page.evaluate(() => { const T = window.__tsugime; T.S.sel = 1; T.panels(); T.renderNow(); });
+  await page.click('[data-tool="scissors"]');
+  const kb = await page.locator('#cv').boundingBox();
+  const before3 = await page.evaluate(() => window.__tsugime.S.layers.length);
+  await page.mouse.move(kb.x + kb.width * 0.05, kb.y + kb.height * 0.42); await page.mouse.down();
+  await page.mouse.move(kb.x + kb.width * 0.95, kb.y + kb.height * 0.5, { steps: 6 }); await page.mouse.up();
+  await page.waitForTimeout(100);
+  const cut = await page.evaluate((G) => {
+    const T = window.__tsugime, n = T.S.layers.length, clips = T.S.layers.map((L) => (L.clips || []).length);
+    T.renderNow(); const a = eval(G)(96), txt = document.getElementById('stateText').value;
+    T.load(JSON.parse(txt)); T.renderNow(); const b = eval(G)(96);
+    let d = 0; for (let i = 0; i < a.length; i++) d = Math.max(d, Math.abs(a[i] - b[i]));
+    return { n, clips, d };
+  }, GRAB);
+  test('鋏 cuts one layer into two and the cut round-trips', cut.n === before3 + 1 && cut.clips.filter((c) => c === 1).length === 2 && cut.d <= 2, JSON.stringify(cut));
+  await page.click('[data-tool="move"]');
+
   // 範囲: cells outside the reading range stay as they were
   const rng = await page.evaluate((G) => {
     const T = window.__tsugime, E = T.E, S = T.S, keep = S.layers.slice(), L = keep[0], grab = eval(G);
@@ -198,6 +235,7 @@ const mad = (x, y) => { let s = 0, k = 0; for (let i = 0; i < x.length; i++) { i
     { const f = E.newFx('weave', 3); f.p.kb = 0.5; run('綴れ織り B だけずれ', [f]); }
     { const f = E.newFx('hop', 3); f.p.ka = 0; f.p.kb = 0; f.p.kc = 0.8; run('跳び移り C だけ跳ぶ', [f]); }
     { const f = E.newFx('territory', 3); f.p.steps = 40; run('陣地 歩み40', [f]); }
+    for (const [f2, v] of [['home', 0], ['rose', 0.5], ['rose', 1], ['phyllo', 1], ['attr', 1], ['liss', 1], ['wave', 1]]) { const f = E.newFx('cutout', 3); f.o.f2 = f2; f.p.v = v; run('切り抜き ' + f2 + ' ' + v, [f]); }
     const f = E.newFx('ouro'); L.fx = [f]; L.gen = 12; T.renderNow(); out.push(['蛇 ×12', document.getElementById('cv').toDataURL('image/jpeg', 0.85)]);
     S.layers = keep; L.fx = []; L.gen = 0; T.panels(); T.renderNow();
     return out;

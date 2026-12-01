@@ -22,6 +22,11 @@
         <div class="seg" role="group" aria-label="手の道具">
           <button type="button" data-tool="move" aria-pressed="true">動かす</button>
           <button type="button" data-tool="drag" aria-pressed="false">引きずる</button>
+          <button type="button" data-tool="scissors" aria-pressed="false">鋏</button>
+        </div>
+        <div class="seg" id="cutModes" role="group" aria-label="切り方" hidden>
+          <button type="button" data-cut="straight" aria-pressed="true">まっすぐ切る</button>
+          <button type="button" data-cut="torn" aria-pressed="false">破る</button>
         </div>
         <div class="seg" id="modes" role="group" aria-label="引きずり方" hidden>
           <button type="button" data-mode="push" aria-pressed="true">押す</button>

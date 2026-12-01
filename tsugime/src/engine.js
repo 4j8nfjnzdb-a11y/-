@@ -53,7 +53,7 @@ function newFx(t, srcCount) {
   if (d.opts) fx.o = Object.assign({}, d.opts);
   const n = srcCount || sources.length;
   if (fx.o && 'src' in fx.o && fx.o.src < 0) fx.o.src = Math.max(0, n - 1);
-  if (fx.o && 'srcs' in fx.o) fx.o.srcs = [-1, n > 1 ? 1 : 0, n > 2 ? 2 : n > 1 ? 1 : 0];
+  if (fx.o && 'srcs' in fx.o) fx.o.srcs = [-1, n > 1 ? 1 : 0, n > 2 ? 2 : n > 1 ? 1 : 0].slice(0, d.opts.srcs.length);
   if (t === 'drag') fx.strokes = [];
   fx.__v = 0;
   return fx;
@@ -66,6 +66,7 @@ function newLayer(src, first) {
     mask: { k: 'rect', th: 0.5, soft: 0.08, inv: false },
     pos: [0.5, 0.5], rot: 0, scale: first ? 1 : 0.9,
     blend: 'source-over', op: 1, vis: true, fx: [],
+    clips: [], // scissor cuts: polygons in the piece's own 0..1 coordinates, intersected
   };
 }
 const BLENDS = [['source-over', '通常'], ['lighten', '比較明'], ['darken', '比較暗'], ['multiply', '乗算'], ['screen', 'スクリーン'], ['overlay', 'オーバーレイ'], ['difference', '差']];
@@ -420,7 +421,7 @@ function layerStages(L, doc, W, H, keep = true) {
     if (keep) { holder.set(sk, c); if (holder.size > 2) holder.delete(holder.keys().next().value); }
   }
   const s = sources[L.src];
-  const baseKey = JSON.stringify([s ? s.id : -1, L.crop.map(r4), L.mask, L.pos.map(r4), r4(L.rot), r4(L.scale), doc]);
+  const baseKey = JSON.stringify([s ? s.id : -1, L.crop.map(r4), L.mask, L.pos.map(r4), r4(L.rot), r4(L.scale), doc, L.clips || 0]);
   let key = baseKey, i = 0;
   if (c.keys[0] !== key) {
     c.keys.length = 0; c.bufs.length = 0;
@@ -465,6 +466,11 @@ function placeLayer(L, doc, W, H) {
   const dw = pc.cw * f, dh = pc.ch * f;
   g.translate(L.pos[0] * W, L.pos[1] * H);
   g.rotate(L.rot * Math.PI / 180);
+  for (const poly of L.clips || []) {
+    g.beginPath();
+    for (let i = 0; i < poly.length; i += 2) g[i ? 'lineTo' : 'moveTo']((poly[i] - 0.5) * dw, (poly[i + 1] - 0.5) * dh);
+    g.closePath(); g.clip();
+  }
   g.drawImage(pc.cv, -dw / 2, -dh / 2, dw, dh);
   return premul(g.getImageData(0, 0, W, H).data);
 }
@@ -500,6 +506,7 @@ function serialize(S) {
       if (L.mask.k === 'luma') o.key = [R(L.mask.th), R(L.mask.soft), L.mask.inv ? 1 : 0];
       if (!L.vis) o.hidden = 1;
       if (L.gen) o.gen = Math.round(L.gen);
+      if (L.clips && L.clips.length) o.clips = L.clips.map((poly) => poly.map((v) => R(v, 4)));
       o.fx = L.fx.map((fx) => {
         const p = {}; for (const k in fx.p) p[k] = R(fx.p[k]);
         const e = [fx.t, p];
@@ -519,6 +526,7 @@ function quantize(S) {
   for (const L of S.layers) {
     L.crop = L.crop.map((v) => R(v)); L.pos = L.pos.map((v) => R(v)); L.rot = R(L.rot, 1); L.scale = R(L.scale); L.op = R(L.op, 2);
     L.mask.th = R(L.mask.th); L.mask.soft = R(L.mask.soft);
+    if (L.clips) L.clips = L.clips.map((poly) => poly.map((v) => R(v, 4)));
     for (const fx of L.fx) {
       for (const k in fx.p) fx.p[k] = R(fx.p[k]);
       if (L.gen) L.gen = Math.round(L.gen);
@@ -533,6 +541,9 @@ function quantize(S) {
     }
   }
 }
+const E_FORMS = () => (typeof E !== 'undefined' && E.FORMS ? E.FORMS.map((f) => f[0]) : []);
+/* the finished layer as last drawn at W×H (for picking a layer by tapping it) */
+function layerOut(L, W, H) { const h = caches.get(L), c = h && h.get(W + 'x' + H); return c && c.out; }
 function deserialize(o) {
   if (!o || o.tsugime !== 1 || !Array.isArray(o.layers)) throw new Error('継目の状態ではありません');
   const num = (v, d, a, b) => (typeof v === 'number' && isFinite(v) ? clamp(v, a, b) : d);
@@ -545,6 +556,7 @@ function deserialize(o) {
     L.rot = num(l.rot, 0, -360, 360); L.scale = num(l.scale, 1, 0.02, 20);
     L.blend = BLENDS.some((b) => b[0] === l.blend) ? l.blend : 'source-over';
     L.op = num(l.op, 1, 0, 1); L.vis = !l.hidden; L.gen = num(l.gen, 0, 0, 400) | 0;
+    if (Array.isArray(l.clips)) L.clips = l.clips.filter((q) => Array.isArray(q) && q.length >= 6).map((q) => q.map((v) => num(v, 0.5, -20, 20)));
     if (Array.isArray(l.key)) L.mask = { k: 'luma', th: num(l.key[0], 0.5, 0, 1), soft: num(l.key[1], 0.08, 0, 0.5), inv: !!l.key[2] };
     L.fx = (Array.isArray(l.fx) ? l.fx : []).filter((e) => Array.isArray(e) && FX[e[0]]).map((e) => {
       const fx = newFx(e[0]);
@@ -557,6 +569,9 @@ function deserialize(o) {
         if ('src' in fx.o && typeof o.src === 'number') fx.o.src = clamp(o.src | 0, 0, 999);
         if ('srcs' in fx.o && Array.isArray(o.srcs) && o.srcs.length === 3) fx.o.srcs = o.srcs.map((v) => (typeof v === 'number' ? clamp(v | 0, -1, 999) : -1));
         if ('link' in fx.o) fx.o.link = !!o.link;
+        for (const key of ['f1', 'f2']) if (key in fx.o && E_FORMS().includes(o[key])) fx.o[key] = o[key];
+        for (const key of ['base', 'cyc']) if (key in fx.o) fx.o[key] = !!o[key];
+        if ('srcs' in fx.o && fx.o.srcs.length === 2 && Array.isArray(o.srcs) && o.srcs.length === 2) fx.o.srcs = o.srcs.map((v) => (typeof v === 'number' ? clamp(v | 0, -1, 999) : -1));
         k++;
       }
       const rg = e.find((x) => Array.isArray(x) && x[0] === 'reg');
@@ -573,5 +588,5 @@ function deserialize(o) {
   return { doc, bg, layers };
 }
 
-return { sources, addSource, FX, FX_ORDER, register, newFx, newLayer, BLENDS, MODES, render, layerStages, dropCaches, serialize, deserialize, quantize, cropRect, fieldFor, clamp, mk };
+return { sources, addSource, FX, FX_ORDER, register, newFx, newLayer, BLENDS, MODES, render, layerStages, layerOut, dropCaches, serialize, deserialize, quantize, cropRect, fieldFor, clamp, mk };
 })();

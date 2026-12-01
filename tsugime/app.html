@@ -158,6 +158,13 @@ textarea{width:100%;background:var(--well);border:1px solid var(--line2);border-
 .perCol .faders{align-self:stretch}
 .regRow{padding-top:4px;border-top:1px dashed var(--line)}
 
+.ov line.cut{stroke:#fff;stroke-width:2;stroke-dasharray:7 5;filter:drop-shadow(0 0 1px #000)}
+.cutBlock{display:flex;flex-direction:column;gap:10px}
+.cutSect{display:flex;flex-direction:column;gap:6px;padding-top:8px;border-top:1px dashed var(--line2)}
+.cutSect h4{margin:0;font-size:12.5px;color:var(--dim);font-weight:700}
+.fig{display:flex;flex-direction:column;gap:4px;padding:6px 0}
+.eq{margin:0;font:12.5px/1.5 ui-monospace,"SF Mono",Menlo,monospace;color:var(--ink);overflow-wrap:anywhere}
+
 </style>
 <div class="app">
   <header class="top">
@@ -183,6 +190,11 @@ textarea{width:100%;background:var(--well);border:1px solid var(--line2);border-
         <div class="seg" role="group" aria-label="手の道具">
           <button type="button" data-tool="move" aria-pressed="true">動かす</button>
           <button type="button" data-tool="drag" aria-pressed="false">引きずる</button>
+          <button type="button" data-tool="scissors" aria-pressed="false">鋏</button>
+        </div>
+        <div class="seg" id="cutModes" role="group" aria-label="切り方" hidden>
+          <button type="button" data-cut="straight" aria-pressed="true">まっすぐ切る</button>
+          <button type="button" data-cut="torn" aria-pressed="false">破る</button>
         </div>
         <div class="seg" id="modes" role="group" aria-label="引きずり方" hidden>
           <button type="button" data-mode="push" aria-pressed="true">押す</button>
@@ -309,7 +321,7 @@ function newFx(t, srcCount) {
   if (d.opts) fx.o = Object.assign({}, d.opts);
   const n = srcCount || sources.length;
   if (fx.o && 'src' in fx.o && fx.o.src < 0) fx.o.src = Math.max(0, n - 1);
-  if (fx.o && 'srcs' in fx.o) fx.o.srcs = [-1, n > 1 ? 1 : 0, n > 2 ? 2 : n > 1 ? 1 : 0];
+  if (fx.o && 'srcs' in fx.o) fx.o.srcs = [-1, n > 1 ? 1 : 0, n > 2 ? 2 : n > 1 ? 1 : 0].slice(0, d.opts.srcs.length);
   if (t === 'drag') fx.strokes = [];
   fx.__v = 0;
   return fx;
@@ -322,6 +334,7 @@ function newLayer(src, first) {
     mask: { k: 'rect', th: 0.5, soft: 0.08, inv: false },
     pos: [0.5, 0.5], rot: 0, scale: first ? 1 : 0.9,
     blend: 'source-over', op: 1, vis: true, fx: [],
+    clips: [], // scissor cuts: polygons in the piece's own 0..1 coordinates, intersected
   };
 }
 const BLENDS = [['source-over', '通常'], ['lighten', '比較明'], ['darken', '比較暗'], ['multiply', '乗算'], ['screen', 'スクリーン'], ['overlay', 'オーバーレイ'], ['difference', '差']];
@@ -676,7 +689,7 @@ function layerStages(L, doc, W, H, keep = true) {
     if (keep) { holder.set(sk, c); if (holder.size > 2) holder.delete(holder.keys().next().value); }
   }
   const s = sources[L.src];
-  const baseKey = JSON.stringify([s ? s.id : -1, L.crop.map(r4), L.mask, L.pos.map(r4), r4(L.rot), r4(L.scale), doc]);
+  const baseKey = JSON.stringify([s ? s.id : -1, L.crop.map(r4), L.mask, L.pos.map(r4), r4(L.rot), r4(L.scale), doc, L.clips || 0]);
   let key = baseKey, i = 0;
   if (c.keys[0] !== key) {
     c.keys.length = 0; c.bufs.length = 0;
@@ -721,6 +734,11 @@ function placeLayer(L, doc, W, H) {
   const dw = pc.cw * f, dh = pc.ch * f;
   g.translate(L.pos[0] * W, L.pos[1] * H);
   g.rotate(L.rot * Math.PI / 180);
+  for (const poly of L.clips || []) {
+    g.beginPath();
+    for (let i = 0; i < poly.length; i += 2) g[i ? 'lineTo' : 'moveTo']((poly[i] - 0.5) * dw, (poly[i + 1] - 0.5) * dh);
+    g.closePath(); g.clip();
+  }
   g.drawImage(pc.cv, -dw / 2, -dh / 2, dw, dh);
   return premul(g.getImageData(0, 0, W, H).data);
 }
@@ -756,6 +774,7 @@ function serialize(S) {
       if (L.mask.k === 'luma') o.key = [R(L.mask.th), R(L.mask.soft), L.mask.inv ? 1 : 0];
       if (!L.vis) o.hidden = 1;
       if (L.gen) o.gen = Math.round(L.gen);
+      if (L.clips && L.clips.length) o.clips = L.clips.map((poly) => poly.map((v) => R(v, 4)));
       o.fx = L.fx.map((fx) => {
         const p = {}; for (const k in fx.p) p[k] = R(fx.p[k]);
         const e = [fx.t, p];
@@ -775,6 +794,7 @@ function quantize(S) {
   for (const L of S.layers) {
     L.crop = L.crop.map((v) => R(v)); L.pos = L.pos.map((v) => R(v)); L.rot = R(L.rot, 1); L.scale = R(L.scale); L.op = R(L.op, 2);
     L.mask.th = R(L.mask.th); L.mask.soft = R(L.mask.soft);
+    if (L.clips) L.clips = L.clips.map((poly) => poly.map((v) => R(v, 4)));
     for (const fx of L.fx) {
       for (const k in fx.p) fx.p[k] = R(fx.p[k]);
       if (L.gen) L.gen = Math.round(L.gen);
@@ -789,6 +809,9 @@ function quantize(S) {
     }
   }
 }
+const E_FORMS = () => (typeof E !== 'undefined' && E.FORMS ? E.FORMS.map((f) => f[0]) : []);
+/* the finished layer as last drawn at W×H (for picking a layer by tapping it) */
+function layerOut(L, W, H) { const h = caches.get(L), c = h && h.get(W + 'x' + H); return c && c.out; }
 function deserialize(o) {
   if (!o || o.tsugime !== 1 || !Array.isArray(o.layers)) throw new Error('継目の状態ではありません');
   const num = (v, d, a, b) => (typeof v === 'number' && isFinite(v) ? clamp(v, a, b) : d);
@@ -801,6 +824,7 @@ function deserialize(o) {
     L.rot = num(l.rot, 0, -360, 360); L.scale = num(l.scale, 1, 0.02, 20);
     L.blend = BLENDS.some((b) => b[0] === l.blend) ? l.blend : 'source-over';
     L.op = num(l.op, 1, 0, 1); L.vis = !l.hidden; L.gen = num(l.gen, 0, 0, 400) | 0;
+    if (Array.isArray(l.clips)) L.clips = l.clips.filter((q) => Array.isArray(q) && q.length >= 6).map((q) => q.map((v) => num(v, 0.5, -20, 20)));
     if (Array.isArray(l.key)) L.mask = { k: 'luma', th: num(l.key[0], 0.5, 0, 1), soft: num(l.key[1], 0.08, 0, 0.5), inv: !!l.key[2] };
     L.fx = (Array.isArray(l.fx) ? l.fx : []).filter((e) => Array.isArray(e) && FX[e[0]]).map((e) => {
       const fx = newFx(e[0]);
@@ -813,6 +837,9 @@ function deserialize(o) {
         if ('src' in fx.o && typeof o.src === 'number') fx.o.src = clamp(o.src | 0, 0, 999);
         if ('srcs' in fx.o && Array.isArray(o.srcs) && o.srcs.length === 3) fx.o.srcs = o.srcs.map((v) => (typeof v === 'number' ? clamp(v | 0, -1, 999) : -1));
         if ('link' in fx.o) fx.o.link = !!o.link;
+        for (const key of ['f1', 'f2']) if (key in fx.o && E_FORMS().includes(o[key])) fx.o[key] = o[key];
+        for (const key of ['base', 'cyc']) if (key in fx.o) fx.o[key] = !!o[key];
+        if ('srcs' in fx.o && fx.o.srcs.length === 2 && Array.isArray(o.srcs) && o.srcs.length === 2) fx.o.srcs = o.srcs.map((v) => (typeof v === 'number' ? clamp(v | 0, -1, 999) : -1));
         k++;
       }
       const rg = e.find((x) => Array.isArray(x) && x[0] === 'reg');
@@ -829,7 +856,7 @@ function deserialize(o) {
   return { doc, bg, layers };
 }
 
-return { sources, addSource, FX, FX_ORDER, register, newFx, newLayer, BLENDS, MODES, render, layerStages, dropCaches, serialize, deserialize, quantize, cropRect, fieldFor, clamp, mk };
+return { sources, addSource, FX, FX_ORDER, register, newFx, newLayer, BLENDS, MODES, render, layerStages, layerOut, dropCaches, serialize, deserialize, quantize, cropRect, fieldFor, clamp, mk };
 })();
 
 /* streams.js — behaviours from the sound apps (Tategoto, Mebuki), moved onto
@@ -1407,6 +1434,208 @@ E.register('territory', {
 });
 })();
 
+/* cutout.js — 切り抜きの式: two pictures cut into scraps with scissors, the
+   scraps carried into the shape of a formula and from one formula to another.
+   Each scrap keeps what it was cut from (the place it occupied in its
+   picture), so in the formation 切り取った場所 the pictures reassemble, and
+   anywhere else they are their own pieces, arranged by the formula. 変化 moves
+   the scraps from 形1 to 形2, each at its own moment (ばらけ), and on the way
+   some of them turn into the other picture (入れ替わり): the formation and
+   the two pictures change together. Scraps are cut from the original
+   photographs at full resolution and clipped with canvas paths, so the
+   scissor edges stay clean at any size. Deterministic throughout. */
+(() => {
+'use strict';
+const { clamp, hash } = E;
+const TAU = Math.PI * 2;
+const FORMS = [['home', '切り取った場所'], ['scatter', '散らばり'], ['rose', '薔薇曲線'], ['liss', 'リサージュ'], ['phyllo', '葉序の螺旋'], ['attr', 'アトラクタ'], ['wave', '波']];
+const ease = (e) => e * e * (3 - 2 * e);
+const near = (v) => Math.abs(v - Math.round(v)) < 0.02;
+
+/* the formula itself, with its numbers, for the card */
+function formula(f, k) {
+  if (f === 'home') return '切り取った場所へ戻る（ずらし ' + k.toFixed(2) + '）';
+  if (f === 'scatter') return '低食い違い列 R₂ で一様に、寄り ' + k.toFixed(2);
+  if (f === 'rose') return 'r = cos(' + (1 + k * 8).toFixed(2) + ' θ)';
+  if (f === 'liss') return 'x = sin(2t + π/2),  y = sin(' + (2 + k * 5).toFixed(2) + ' t)';
+  if (f === 'phyllo') return 'θₙ = n × ' + (137.508 + (k - 0.5) * 40).toFixed(2) + '°,  r = √n';
+  if (f === 'attr') { const a = -1.4 + (k - 0.5) * 0.9, d = 0.7 + (k - 0.5) * 0.8; return 'xₙ₊₁ = sin(' + a.toFixed(2) + ' yₙ) + cos(' + a.toFixed(2) + ' xₙ),  yₙ₊₁ = sin(1.6 xₙ) + ' + d.toFixed(2) + ' cos(1.6 yₙ)'; }
+  if (f === 'wave') return 'y = sin(' + (1.5 + k * 3).toFixed(2) + ' · 2πx + 行)、' + (3 + Math.round(k * 9)) + ' 行';
+  return '';
+}
+
+/* the home tiling: where each scrap was cut from (fractions of the ground) */
+function homeTiles(N, aspect) {
+  const cols = Math.max(1, Math.round(Math.sqrt(N * aspect))), rows = Math.max(1, Math.ceil(N / cols));
+  const T = { x: new Float64Array(N), y: new Float64Array(N), cw: 1 / cols, ch: 1 / rows };
+  for (let i = 0; i < N; i++) { const c = i % cols, r = (i / cols) | 0; T.x[i] = (c + 0.5) / cols; T.y[i] = (r + 0.5) / rows; }
+  return T;
+}
+
+/* a formation: position (fractions), size multiplier and angle per scrap.
+   rank[i] is the scrap's place along the curve (ordered by its home angle,
+   so scraps travel to the nearby part of the figure) */
+function formation(f, k, N, T, rank, aspect) {
+  const X = new Float64Array(N), Y = new Float64Array(N), S = new Float64Array(N).fill(1), A = new Float64Array(N);
+  const ax = aspect >= 1 ? 1 / aspect : 1, ay = aspect >= 1 ? 1 : aspect; // keep figures round on any ground
+  const put = (i, x, y, ang) => { X[i] = 0.5 + x * 0.44 * ax; Y[i] = 0.5 + y * 0.44 * ay; A[i] = ang; };
+  if (f === 'home') {
+    for (let i = 0; i < N; i++) {
+      X[i] = T.x[i] + (hash(i, 201) - 0.5) * k * T.cw * 1.6; Y[i] = T.y[i] + (hash(i, 202) - 0.5) * k * T.ch * 1.6;
+      A[i] = (hash(i, 203) - 0.5) * k * 0.8; S[i] = -1; // -1: the size it was cut at
+    }
+  } else if (f === 'scatter') {
+    const g = 1.32471795724474602596, a1 = 1 / g, a2 = 1 / (g * g);
+    const C = [0, 1, 2, 3].map((j) => [hash(j, 211), hash(j, 212)]);
+    for (let i = 0; i < N; i++) {
+      const r = rank[i];
+      let x = (0.5 + a1 * (r + 1)) % 1, y = (0.5 + a2 * (r + 1)) % 1;
+      const c = C[i % 4]; x += (c[0] - x) * k * 0.75; y += (c[1] - y) * k * 0.75;
+      X[i] = 0.05 + x * 0.9; Y[i] = 0.05 + y * 0.9; A[i] = (hash(i, 213) - 0.5) * 0.9; S[i] = 0.55 + hash(i, 214) * 0.9;
+    }
+  } else if (f === 'rose') {
+    const n = 1 + k * 8, turns = near(n) ? (Math.round(n) % 2 ? 1 : 2) : 3;
+    for (let i = 0; i < N; i++) {
+      const th = (rank[i] + 0.5) / N * TAU * turns, r = Math.cos(n * th), r2 = Math.cos(n * (th + 0.01));
+      const x = r * Math.cos(th), y = r * Math.sin(th), x2 = r2 * Math.cos(th + 0.01), y2 = r2 * Math.sin(th + 0.01);
+      put(i, x, y, Math.atan2(y2 - y, x2 - x)); S[i] = 0.45 + 0.75 * Math.abs(r);
+    }
+  } else if (f === 'liss') {
+    const b = 2 + k * 5, turns = near(b) ? 1 : 2;
+    for (let i = 0; i < N; i++) {
+      const t = (rank[i] + 0.5) / N * TAU * turns, x = Math.sin(2 * t + Math.PI / 2), y = Math.sin(b * t);
+      put(i, x, y, Math.atan2(b * Math.cos(b * t), 2 * Math.cos(2 * t + Math.PI / 2))); S[i] = 0.6 + 0.5 * Math.abs(Math.cos(b * t));
+    }
+  } else if (f === 'phyllo') {
+    const div = (137.508 + (k - 0.5) * 40) * Math.PI / 180;
+    for (let i = 0; i < N; i++) {
+      const n = rank[i], r = Math.sqrt((n + 0.5) / N), th = n * div;
+      put(i, r * Math.cos(th), r * Math.sin(th), th + Math.PI / 2); S[i] = 0.35 + 1.1 * r;
+    }
+  } else if (f === 'attr') {
+    const a = -1.4 + (k - 0.5) * 0.9, d = 0.7 + (k - 0.5) * 0.8, b = 1.6, c = 1.0;
+    let x = 0.1, y = 0.1;
+    for (let j = 0; j < 50; j++) { const nx = Math.sin(a * y) + c * Math.cos(a * x); y = Math.sin(b * x) + d * Math.cos(b * y); x = nx; }
+    const P = new Float64Array(N * 2);
+    for (let n = 0; n < N; n++) {
+      for (let j = 0; j < 7; j++) { const nx = Math.sin(a * y) + c * Math.cos(a * x); y = Math.sin(b * x) + d * Math.cos(b * y); x = nx; }
+      P[n * 2] = x / (1 + Math.abs(c)); P[n * 2 + 1] = y / (1 + Math.abs(d));
+    }
+    for (let i = 0; i < N; i++) {
+      const n = rank[i], m = (n + 1) % N;
+      put(i, P[n * 2], P[n * 2 + 1], Math.atan2(P[m * 2 + 1] - P[n * 2 + 1], P[m * 2] - P[n * 2])); S[i] = 0.5 + hash(i, 221) * 0.6;
+    }
+  } else if (f === 'wave') {
+    const rows = 3 + Math.round(k * 9), fr = 1.5 + k * 3, per = Math.ceil(N / rows);
+    for (let i = 0; i < N; i++) {
+      const n = rank[i], row = (n / per) | 0, u = ((n % per) + 0.5) / per;
+      const y = (row + 0.5) / rows + 0.045 * Math.sin(TAU * fr * u + row), dy = 0.045 * TAU * fr * Math.cos(TAU * fr * u + row);
+      X[i] = 0.04 + u * 0.92; Y[i] = 0.04 + y * 0.92; A[i] = Math.atan(dy / 0.92); S[i] = 0.7 + 0.4 * hash(i, 231);
+    }
+  }
+  return { X, Y, S, A, f };
+}
+
+/* scissor cut: a rectangle with some corners snipped off and edges slanted */
+function scrapShape(i, jag) {
+  let P = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
+  if (jag <= 0) return P;
+  const out = [];
+  for (let c = 0; c < 4; c++) {
+    const p = P[c], prev = P[(c + 3) % 4], next = P[(c + 1) % 4];
+    const jx = (hash(i * 8 + c, 241) - 0.5) * jag * 0.16, jy = (hash(i * 8 + c, 242) - 0.5) * jag * 0.16;
+    if (hash(i * 8 + c, 243) < jag * 0.85) {
+      const d1 = 0.08 + hash(i * 8 + c, 244) * jag * 0.45, d2 = 0.08 + hash(i * 8 + c, 245) * jag * 0.45;
+      out.push([p[0] + (prev[0] - p[0]) * d1 + jx, p[1] + (prev[1] - p[1]) * d1 + jy]);
+      out.push([p[0] + (next[0] - p[0]) * d2 + jx, p[1] + (next[1] - p[1]) * d2 + jy]);
+    } else out.push([p[0] + jx, p[1] + jy]);
+  }
+  return out;
+}
+
+/* drawImage with the source rectangle kept inside the image (Safari draws
+   nothing when it reaches outside) */
+function drawCut(g, img, iw, ih, sx, sy, sw, sh, dx, dy, dw, dh) {
+  const x0 = Math.max(0, sx), y0 = Math.max(0, sy), x1 = Math.min(iw, sx + sw), y1 = Math.min(ih, sy + sh);
+  if (x1 - x0 < 0.5 || y1 - y0 < 0.5) return;
+  const kx = dw / sw, ky = dh / sh;
+  g.drawImage(img, x0, y0, x1 - x0, y1 - y0, dx + (x0 - sx) * kx, dy + (y0 - sy) * ky, (x1 - x0) * kx, (y1 - y0) * ky);
+}
+
+/* a corner as something to cut from: this layer (the input) or a photograph */
+function picture(k, src, W, H, doc, scale) {
+  if (k >= 0 && E.sources[k]) {
+    const s = E.sources[k], kf = Math.max(doc[0] / s.w, doc[1] / s.h) * scale, bp = doc[0] / W;
+    return { img: s.cv, iw: s.w, ih: s.h, at: (fx, fy) => [(fx * doc[0] - doc[0] / 2) / kf + s.w / 2, (fy * doc[1] - doc[1] / 2) / kf + s.h / 2], spb: bp / kf };
+  }
+  const cv = E.mk(W, H), g = cv.getContext('2d'), id = g.createImageData(W, H), d = id.data;
+  for (let i = 0; i < src.length; i += 4) { const a = src[i + 3]; if (!a) continue; const q = 255 / a; d[i] = src[i] * q; d[i + 1] = src[i + 1] * q; d[i + 2] = src[i + 2] * q; d[i + 3] = a; }
+  g.putImageData(id, 0, 0);
+  const sc = 1 / scale;
+  return { img: cv, iw: W, ih: H, at: (fx, fy) => [(fx - 0.5) * W * sc + W / 2, (fy - 0.5) * H * sc + H / 2], spb: sc };
+}
+
+E.register('cutout', {
+  name: '切り抜きの式', group: 'cut', from: '鋏と数式',
+  note: '二枚を鋏で切った切れ端にし、切れ端を数式の形に並べます。変化を動かすと、切れ端は形1から形2へ一枚ずつ飛び移り、その途中で入れ替わりの分だけ相手の絵に変わります。「切り取った場所」に戻すと元の絵に組み上がります。',
+  params: [
+    ['N', '枚数', 3, 1500, 240, { log: 1, int: 1, grp: 'scissors' }], ['size', '大きさ', 0.01, 0.6, 0.055, { log: 1, grp: 'scissors' }], ['jag', '鋏', 0, 1, 0.45, { grp: 'scissors' }],
+    ['mix', '混ざり', 0, 1, 0, { grp: 'pics' }], ['swap', '入れ替わり', 0, 1, 1, { grp: 'pics' }], ['bs', 'B の大きさ', 0.25, 4, 1, { log: 1, grp: 'pics' }],
+    ['k1', '形1 の係数', 0, 1, 0.15, { grp: 'f1' }], ['k2', '形2 の係数', 0, 1, 0.38, { grp: 'f2' }],
+    ['v', '変化', 0, 1, 0, { grp: 'move' }], ['stag', 'ばらけ', 0, 1, 0.6, { grp: 'move' }], ['turn', '回転', 0, 1, 0.7, { grp: 'move' }],
+  ],
+  opts: { srcs: [-1, 1], f1: 'home', f2: 'attr', base: false, cyc: false },
+}, (fx, src, W, H, info) => {
+  const p = fx.p, doc = info.doc, N = Math.max(1, Math.round(p.N)), aspect = doc[0] / doc[1], Lb = Math.max(W, H);
+  const T = homeTiles(N, aspect);
+  // rank: order along a figure = home angle around the centre
+  const idx = Array.from({ length: N }, (_, i) => i);
+  idx.sort((a, b) => Math.atan2(T.y[a] - 0.5, (T.x[a] - 0.5) * aspect) - Math.atan2(T.y[b] - 0.5, (T.x[b] - 0.5) * aspect) || a - b);
+  const rank = new Int32Array(N); idx.forEach((i, r) => { rank[i] = r; });
+  const F1 = formation(fx.o.f1, p.k1, N, T, rank, aspect), F2 = formation(fx.o.f2, p.k2, N, T, rank, aspect);
+  const pics = [picture(fx.o.srcs[0], src, W, H, doc, 1), picture(fx.o.srcs[1], src, W, H, doc, p.bs)];
+  // cut size: the home tile, a little larger so the reassembled picture has no gaps
+  const hw = T.cw * W * 1.22, hh = T.ch * H * 1.22, base = p.size * Lb, asp = hh / hw;
+  const out = E.mk(W, H), g = out.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  if (fx.o.base) { const id = g.createImageData(W, H), d = id.data; for (let i = 0; i < src.length; i += 4) { const a = src[i + 3]; if (!a) continue; const q = 255 / a; d[i] = src[i] * q; d[i + 1] = src[i + 1] * q; d[i + 2] = src[i + 2] * q; d[i + 3] = a; } g.putImageData(id, 0, 0); }
+  const order = idx.slice().sort((a, b) => hash(a, 251) - hash(b, 251));
+  for (const i of order) {
+    const e = ease(clamp(p.v * (1 + p.stag) - p.stag * hash(i, 252), 0, 1));
+    const x = (F1.X[i] + (F2.X[i] - F1.X[i]) * e) * W, y = (F1.Y[i] + (F2.Y[i] - F1.Y[i]) * e) * H;
+    // in a figure each scrap has its own proportions; at home it is its tile
+    const pa = 0.65 + 0.7 * hash(i, 255), as1 = F1.S[i] < 0 ? asp : pa, as2 = F2.S[i] < 0 ? asp : pa;
+    const w1 = F1.S[i] < 0 ? hw : base * F1.S[i], w2 = F2.S[i] < 0 ? hw : base * F2.S[i], w = w1 + (w2 - w1) * e, hgt = w * (as1 + (as2 - as1) * e);
+    let a1 = F1.f === 'home' ? F1.A[i] : F1.A[i] * p.turn, a2 = F2.f === 'home' ? F2.A[i] : F2.A[i] * p.turn;
+    let da = a2 - a1; da -= TAU * Math.round(da / TAU);
+    const ang = a1 + da * e;
+    // which picture: B for a share of scraps (混ざり); some switch on the way (入れ替わり)
+    let s = hash(i, 253) < p.mix ? 1 : 0;
+    if (hash(i, 254) < p.swap && e > 0.5) s = 1 - s;
+    const P = pics[s], [sx, sy] = P.at(T.x[i], T.y[i]), sw = hw * P.spb, sh = hh * P.spb;
+    const shp = scrapShape(i, p.jag);
+    g.save(); g.translate(x, y); g.rotate(ang);
+    g.beginPath(); shp.forEach((q, j) => g[j ? 'lineTo' : 'moveTo'](q[0] * w, q[1] * hgt)); g.closePath(); g.clip();
+    drawCut(g, P.img, P.iw, P.ih, sx - sw / 2, sy - sh / 2, sw, sh, -w / 2, -hgt / 2, w, hgt);
+    g.restore();
+  }
+  const d = g.getImageData(0, 0, W, H).data;
+  for (let i = 0; i < d.length; i += 4) { const a = d[i + 3]; if (a < 255) { d[i] = d[i] * a / 255; d[i + 1] = d[i + 1] * a / 255; d[i + 2] = d[i + 2] * a / 255; } }
+  return d;
+});
+
+/* 巡る: when 変化 reaches 1, 形2 becomes 形1 and a new figure comes next */
+function cycleOn(fx) {
+  const keys = FORMS.map((f) => f[0]).filter((f) => f !== 'home');
+  const cur = fx.o.f2, nextI = (keys.indexOf(cur) + 1) % keys.length;
+  fx.o.f1 = cur; fx.p.k1 = fx.p.k2;
+  fx.o.f2 = keys[nextI === keys.indexOf(cur) ? (nextI + 1) % keys.length : nextI];
+  fx.p.k2 = (fx.p.k2 + 0.382) % 1;
+  fx.p.v = 0;
+}
+Object.assign(E, { FORMS, formula, cycleOn });
+})();
+
 /* ui.js — the bench: photographs, ground, layers, the selected layer's
    chain, the hand tools on the picture, history, state text, export. */
 {
@@ -1458,7 +1687,16 @@ function draw() {
 }
 /* the outline of the region being drawn */
 function drawOverlay() {
-  const ov = $('ov'), fx = ui.tool === 'region' ? ui.regionFx : null;
+  const ov = $('ov');
+  if (ui.tool === 'scissors' && ui.cutLine) {
+    const cw = cv.clientWidth, ch = cv.clientHeight, [a, b] = ui.cutLine;
+    ov.removeAttribute('hidden');
+    ov.style.left = cv.offsetLeft + 'px'; ov.style.top = cv.offsetTop + 'px'; ov.style.width = cw + 'px'; ov.style.height = ch + 'px';
+    ov.setAttribute('viewBox', `0 0 ${cw} ${ch}`);
+    ov.innerHTML = `<line x1="${a[0] * cw}" y1="${a[1] * ch}" x2="${b[0] * cw}" y2="${b[1] * ch}" class="cut"/><circle cx="${a[0] * cw}" cy="${a[1] * ch}" r="4"/>`;
+    return;
+  }
+  const fx = ui.tool === 'region' ? ui.regionFx : null;
   // (an <svg> has no .hidden property; the attribute has to be set)
   if (!fx || !fx.reg) { ov.innerHTML = ''; ov.setAttribute('hidden', ''); return; }
   const cw = cv.clientWidth, ch = cv.clientHeight, P = fx.reg.pts;
@@ -1697,7 +1935,7 @@ function renderSel() {
   L.fx.forEach((fx, i) => list.appendChild(fxCard(L, fx, i)));
   if (!L.fx.length) list.appendChild(h('p', 'note', 'まだありません。下から足すと、この層だけに効きます。'));
   const add = h('div', 'addGroups');
-  for (const [grp, label] of [['form', '形と光'], ['sound', '音のアプリから'], ['trio', '三つから（三つの絵を同時に）']]) {
+  for (const [grp, label] of [['cut', '鋏と数式（二枚を切れ端にして数式の形へ）'], ['form', '形と光'], ['sound', '音のアプリから'], ['trio', '三つから（三つの絵を同時に）']]) {
     const row = h('div', 'addFx'); row.appendChild(h('span', 'addLb', label));
     for (const t of E.FX_ORDER) {
       if (E.FX[t].group !== grp) continue;
@@ -1757,6 +1995,7 @@ function fxCard(L, fx, i) {
   head.append(on, up, dn, del); card.appendChild(head);
   if (d.from) card.appendChild(h('p', 'from', d.from));
   card.appendChild(h('p', 'note', d.note));
+  if (fx.t === 'cutout') { card.appendChild(cutoutBlock(fx, d)); card.appendChild(regionRow(fx)); return card; }
   if (fx.o && 'ord' in fx.o) {
     const seg = h('div', 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', '読む順番');
     seg.appendChild(h('span', 'segLb', '読む順番'));
@@ -1804,6 +2043,81 @@ function fxCard(L, fx, i) {
   }
   return card;
 }
+/* 切り抜きの式: pictures, scissors, the two figures with their formulas, and the motion */
+function cutoutBlock(fx, d) {
+  const box = h('div', 'cutBlock');
+  const of = (grp) => d.params.filter((q) => (q[5] || {}).grp === grp);
+  const F = {};
+  const mkF = (q, after) => (F[q[0]] = fader(q[1], spec(q), () => fx.p[q[0]], (v) => { fx.p[q[0]] = v; if (after) after(); }));
+  const sect = (title) => { const sc = h('div', 'cutSect'); sc.appendChild(h('h4', '', title)); box.appendChild(sc); return sc; };
+  // the two pictures
+  const s1 = sect('二枚');
+  const row = h('div', 'corners');
+  fx.o.srcs.forEach((k, i) => {
+    const sel = h('select'); sel.setAttribute('aria-label', 'AB'[i] + ' の絵');
+    sel.innerHTML = '<option value="-1">この層</option>' + E.sources.map((q, j) => `<option value="${j}">写真${j + 1}</option>`).join('');
+    sel.value = String(k < E.sources.length ? k : -1);
+    sel.onchange = () => { fx.o.srcs[i] = +sel.value; req(); commit(); };
+    const lab = h('label', 'inline', 'AB'[i] + ' '); lab.appendChild(sel); row.appendChild(lab);
+  });
+  const base = h('button', 'btn small', '下地にこの層を残す'); base.type = 'button'; base.setAttribute('aria-pressed', String(!!fx.o.base));
+  base.onclick = () => { fx.o.base = !fx.o.base; base.setAttribute('aria-pressed', String(fx.o.base)); req(); commit(); };
+  row.appendChild(base);
+  const f1 = h('div', 'faders'); of('pics').forEach((q) => f1.appendChild(mkF(q)));
+  s1.append(row, f1);
+  // scissors
+  const s2 = sect('鋏');
+  const f2 = h('div', 'faders'); of('scissors').forEach((q) => f2.appendChild(mkF(q)));
+  s2.appendChild(f2);
+  // figures
+  const s3 = sect('形');
+  const figRow = (which) => {
+    const key = which === 1 ? 'f1' : 'f2', kk = which === 1 ? 'k1' : 'k2', wrap = h('div', 'fig');
+    const sel = h('select'); sel.setAttribute('aria-label', '形' + which);
+    sel.innerHTML = E.FORMS.map((f) => `<option value="${f[0]}">${f[1]}</option>`).join(''); sel.value = fx.o[key];
+    const eq = h('p', 'eq', E.formula(fx.o[key], fx.p[kk]));
+    sel.onchange = () => { fx.o[key] = sel.value; eq.textContent = E.formula(fx.o[key], fx.p[kk]); req(); commit(); };
+    const lab = h('label', 'inline', '形' + which + ' '); lab.appendChild(sel);
+    const kq = d.params.find((q) => q[0] === kk);
+    wrap.append(lab, eq, mkF(kq, () => { eq.textContent = E.formula(fx.o[key], fx.p[kk]); }));
+    return { wrap, refresh: () => { sel.value = fx.o[key]; eq.textContent = E.formula(fx.o[key], fx.p[kk]); F[kk].refresh(); } };
+  };
+  const r1 = figRow(1), r2 = figRow(2);
+  s3.append(r1.wrap, r2.wrap);
+  const f3 = h('div', 'faders'); of('move').forEach((q) => f3.appendChild(mkF(q)));
+  const prow = h('div', 'row');
+  const playing = play && play.fx === fx;
+  const pb = h('button', 'btn small', playing ? '止める' : '回す'); pb.type = 'button'; pb.setAttribute('aria-pressed', String(!!playing));
+  pb.title = '変化を自分で動かし続ける';
+  pb.onclick = () => togglePlay(fx);
+  const cy = h('button', 'btn small', '巡る'); cy.type = 'button'; cy.setAttribute('aria-pressed', String(!!fx.o.cyc));
+  cy.title = '変化が 1 に届いたら、形2 を形1 にして、次の数式へ移る';
+  cy.onclick = () => { fx.o.cyc = !fx.o.cyc; cy.setAttribute('aria-pressed', String(fx.o.cyc)); commit(); };
+  prow.append(pb, cy);
+  s3.append(f3, prow);
+  if (playing) play.refresh = () => { F.v.refresh(); r1.refresh(); r2.refresh(); };
+  return box;
+}
+/* 回す for 変化: back and forth, or on through new figures (巡る) */
+let play = null;
+function togglePlay(fx) {
+  if (play) { const was = play.fx; cancelAnimationFrame(play.raf); play = null; endDraft(); commit(); renderSel(); if (was === fx) return; }
+  play = { fx, dir: 1, last: performance.now(), raf: 0, refresh: null };
+  beginDraft(); renderSel();
+  play.raf = requestAnimationFrame(playStep);
+}
+function playStep(ts) {
+  const P = play; if (!P) return;
+  if (!S.layers.some((L) => L.fx.includes(P.fx))) { play = null; endDraft(); return; }
+  const dt = Math.min(0.1, Math.max(0, (ts - P.last) / 1000)); P.last = ts;
+  const fx = P.fx; fx.p.v += P.dir * dt / 3.5;
+  if (fx.p.v >= 1) { if (fx.o.cyc) E.cycleOn(fx); else { fx.p.v = 1; P.dir = -1; } }
+  else if (fx.p.v <= 0) { fx.p.v = 0; P.dir = 1; }
+  pending = false; draw();
+  if (P.refresh) P.refresh();
+  P.raf = requestAnimationFrame(playStep);
+}
+
 /* the three corners, the triangle, and each corner's own amount */
 const cornerName = (k) => (k < 0 ? 'この層' : '写真' + (k + 1));
 function trioBlock(fx, d) {
@@ -1891,6 +2205,7 @@ function panels() { renderSrcs(); renderLayers(); renderSel(); }
 const HINTS = {
   move: '選んだ層を指でドラッグして動かします。二本指でつまむと大きさと向きが変わります。',
   drag: '選んだ層の上をなぞって画素を引きずります。ねじる・つまむ・ふくらますは、押さえている間ずっと効きます。',
+  scissors: '切りたい切れ端の上を横切るように線を引くと、その線で二つに切れて少し離れます。いちばん上にある切れ端が切れます。切ったあとは「動かす」で別々に動かせます。',
   region: '絵をタップして角を置きます。三つ以上置くと、その多角形の中だけにエフェクトが効きます。最初の点をもう一度タップするか「描き終える」で終わります。',
 };
 function setTool(t) {
@@ -1898,13 +2213,72 @@ function setTool(t) {
   ui.tool = t;
   document.querySelectorAll('[data-tool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === t)));
   $('modes').hidden = $('brush').hidden = t !== 'drag';
+  $('cutModes').hidden = t !== 'scissors';
+  ui.cutLine = null;
   $('regionBar').hidden = t !== 'region';
   $('toolHint').textContent = HINTS[t];
-  stage.classList.toggle('dragTool', t === 'drag'); stage.classList.toggle('moveTool', t === 'move'); stage.classList.toggle('regionTool', t === 'region');
+  stage.classList.toggle('dragTool', t === 'drag'); stage.classList.toggle('moveTool', t === 'move'); stage.classList.toggle('regionTool', t === 'region' || t === 'scissors');
   if (t !== 'drag') $('ring').hidden = true;
   drawOverlay();
 }
 document.querySelectorAll('[data-tool]').forEach((b) => { b.onclick = () => setTool(b.dataset.tool); });
+ui.cutMode = 'straight';
+document.querySelectorAll('[data-cut]').forEach((b) => {
+  b.onclick = () => { ui.cutMode = b.dataset.cut; document.querySelectorAll('[data-cut]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); };
+});
+/* the topmost layer with something drawn at canvas fraction (fx, fy) */
+function pickAt(fx, fy) {
+  const px = clamp(Math.floor(fx * W), 0, W - 1), py = clamp(Math.floor(fy * H), 0, H - 1);
+  for (let i = S.layers.length - 1; i >= 0; i--) {
+    const L = S.layers[i]; if (!L.vis) continue;
+    const out = E.layerOut(L, W, H); if (!out) continue;
+    if (out.getContext('2d').getImageData(px, py, 1, 1).data[3] > 24) return i;
+  }
+  return -1;
+}
+/* scissors: split layer L along the line a→b (canvas fractions); the two
+   halves are clipped by complementary regions of the same cut, so a torn
+   edge on one matches the other */
+const stripLayer = (L) => JSON.parse(JSON.stringify(L, (k, v) => (k.startsWith('__') ? undefined : v)));
+function cutLayer(li, a, b, torn) {
+  const L = S.layers[li], s = E.sources[L.src];
+  if (!s) return false;
+  const [, , cw, ch] = E.cropRect(L, s), f = L.scale * Math.min(S.doc[0] / s.w, S.doc[1] / s.h), dw = cw * f, dh = ch * f;
+  const r = -L.rot * Math.PI / 180, c = Math.cos(r), sn = Math.sin(r);
+  const toPx = (p) => { const X = (p[0] - L.pos[0]) * S.doc[0], Y = (p[1] - L.pos[1]) * S.doc[1]; return [X * c - Y * sn + dw / 2, X * sn + Y * c + dh / 2]; };
+  const P0 = toPx(a), P1 = toPx(b);
+  let dx = P1[0] - P0[0], dy = P1[1] - P0[1]; const len = Math.hypot(dx, dy);
+  if (len < 3) return false;
+  dx /= len; dy /= len;
+  const nx = -dy, ny = dx, C4 = [[0, 0], [dw, 0], [dw, dh], [0, dh]];
+  const ns = C4.map((q) => (q[0] - P0[0]) * nx + (q[1] - P0[1]) * ny), ts = C4.map((q) => (q[0] - P0[0]) * dx + (q[1] - P0[1]) * dy);
+  if (Math.min(...ns) >= 0 || Math.max(...ns) <= 0) return false;
+  const span = dw + dh, t0 = Math.min(...ts) - 0.2 * span, t1 = Math.max(...ts) + 0.2 * span;
+  const seed = S.layers.length * 7 + li, amp = Math.min(dw, dh) * 0.022;
+  // a torn edge: a slow wander, a medium waver and a fine fray, all uneven
+  const steps = torn ? Math.max(24, Math.round((t1 - t0) / Math.max(1.5, Math.min(dw, dh) * 0.006))) : 1;
+  const noise1 = (x, sd) => { const i = Math.floor(x), f = x - i, u = (1 - Math.cos(f * Math.PI)) / 2; return (E.hash(i, sd) * (1 - u) + E.hash(i + 1, sd) * u) * 2 - 1; };
+  const scale = Math.min(dw, dh), chain = [];
+  for (let k = 0; k <= steps; k++) {
+    const t = t0 + (t1 - t0) * k / steps;
+    let o = 0;
+    if (torn && k > 0 && k < steps) {
+      const q = (t - t0) / scale;
+      o = amp * (1.3 * noise1(q * 2.2, seed) + 0.55 * noise1(q * 9, seed + 1) + 0.25 * noise1(q * 31, seed + 2) * (0.4 + Math.abs(noise1(q * 4, seed + 3))));
+    }
+    chain.push([P0[0] + dx * t + nx * o, P0[1] + dy * t + ny * o]);
+  }
+  const far = 4 * span;
+  const side = (sg) => { const q = chain.map((p) => p.slice()); for (let k = chain.length - 1; k >= 0; k--) q.push([chain[k][0] + nx * far * sg, chain[k][1] + ny * far * sg]); return q.flatMap((p) => [p[0] / dw, p[1] / dh]); };
+  const L2 = stripLayer(L); L2.fx.forEach((x) => { x.__v = 0; });
+  L.clips = (L.clips || []).concat([side(1)]); L2.clips = (L2.clips || []).concat([side(-1)]);
+  // part them a little along the cut's normal, in canvas space
+  const rr = L.rot * Math.PI / 180, cx = nx * Math.cos(rr) - ny * Math.sin(rr), cy = nx * Math.sin(rr) + ny * Math.cos(rr), gap = 0.007 * Math.max(S.doc[0], S.doc[1]);
+  L.pos = [L.pos[0] + cx * gap / S.doc[0], L.pos[1] + cy * gap / S.doc[1]];
+  L2.pos = [L2.pos[0] - cx * gap / S.doc[0], L2.pos[1] - cy * gap / S.doc[1]];
+  S.layers.splice(li + 1, 0, L2); S.sel = li + 1;
+  return true;
+}
 document.querySelectorAll('[data-mode]').forEach((b) => {
   b.onclick = () => { ui.mode = b.dataset.mode; document.querySelectorAll('[data-mode]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); };
 });
@@ -1935,6 +2309,10 @@ function startMove() {
 }
 cv.addEventListener('pointerdown', (e) => {
   if (!S.layers.length) return;
+  if (ui.tool === 'scissors') {
+    cv.setPointerCapture(e.pointerId);
+    const p = docPt(e); ui.cutLine = [[p.fx, p.fy], [p.fx, p.fy]]; ui.cutId = e.pointerId; drawOverlay(); return;
+  }
   if (ui.tool === 'region') {
     const fx = ui.regionFx; if (!fx) return;
     const p = docPt(e), P = fx.reg.pts, r = cv.getBoundingClientRect();
@@ -1943,6 +2321,10 @@ cv.addEventListener('pointerdown', (e) => {
   }
   cv.setPointerCapture(e.pointerId);
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ui.tool === 'move' && pts.size === 1) {
+    const r = cv.getBoundingClientRect(), hit = pickAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+    if (hit >= 0 && hit !== S.sel) { S.sel = hit; renderLayers(); renderSel(); }
+  }
   const L = selL(); if (!L) return;
   if (ui.tool === 'move') { if (pts.size <= 2) startMove(); return; }
   if (pts.size > 1) return;
@@ -1957,6 +2339,7 @@ cv.addEventListener('pointerdown', (e) => {
   ringAt(e); req();
 });
 cv.addEventListener('pointermove', (e) => {
+  if (ui.tool === 'scissors') { if (ui.cutLine && e.pointerId === ui.cutId) { const p = docPt(e); ui.cutLine[1] = [p.fx, p.fy]; drawOverlay(); } return; }
   ringAt(e);
   if (!pts.has(e.pointerId)) return;
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1977,6 +2360,19 @@ cv.addEventListener('pointermove', (e) => {
   } else if (stroke) { const p = docPt(e); cursor = [p.u, p.v]; }
 });
 function endPointer(e) {
+  if (ui.tool === 'scissors') {
+    if (!ui.cutLine || e.pointerId !== ui.cutId) return;
+    const [a, b] = ui.cutLine; ui.cutLine = null; drawOverlay();
+    const r = cv.getBoundingClientRect();
+    if (Math.hypot((b[0] - a[0]) * r.width, (b[1] - a[1]) * r.height) < 10) { const hit = pickAt(a[0], a[1]); if (hit >= 0) { S.sel = hit; panels(); } return; }
+    // the topmost layer the stroke passes over
+    let li = -1;
+    for (let k = 0; k <= 20; k++) { const t = k / 20, hit = pickAt(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t); if (hit > li) li = hit; }
+    if (li < 0) { msg('切れ端の上を横切るように引いてください。'); return; }
+    if (cutLayer(li, a, b, ui.cutMode === 'torn')) { panels(); req(); commit(); msg(layerLabel(li) + 'を二つに切りました。'); }
+    else msg('線が切れ端を横切っていません。');
+    return;
+  }
   pts.delete(e.pointerId);
   if (ui.tool === 'move' && gest) {
     if (pts.size === 1) { startMove(); return; }
