@@ -179,21 +179,26 @@ function fmt(v, sp) { return sp.int ? String(Math.round(v)) : (Math.abs(v) >= 10
 /* A fader that can be grabbed anywhere along its track (the native slider
    on iPhone moves only when its thin thumb is caught). Horizontal drags move
    it; vertical ones still scroll the page; a tap jumps to the tapped place. */
-function fader(label, sp, get, set) {
-  // sp: {min, max, def, log, int, unit}
-  const el = h('div', 'fd'), lb = h('button', 'lb', label), tr = h('div', 'trk'), fill = h('div', 'fill'), knob = h('div', 'knob'), nm = h('input');
+function fader(label, sp, get, set, vertical) {
+  // sp: {min, max, def, log, int, unit}; vertical: a mixer-style fader for the full view
+  const el = h('div', vertical ? 'vfd' : 'fd'), lb = h('button', 'lb', label), tr = h('div', vertical ? 'trk vtrk' : 'trk'), fill = h('div', 'fill'), knob = h('div', 'knob'), nm = h('input');
+  const at = (e, r) => (vertical ? 1 - (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width);
   lb.type = 'button'; lb.title = 'ダブルクリックで既定値 ' + fmt(sp.def, sp) + (sp.unit || '');
   tr.append(fill, knob); tr.tabIndex = 0; tr.setAttribute('role', 'slider'); tr.setAttribute('aria-label', label);
   nm.type = 'number'; nm.inputMode = 'decimal'; nm.step = sp.int ? 1 : 0.01; nm.setAttribute('aria-label', label + 'の値');
   const to01 = (v) => clamp(sp.log ? Math.log(v / sp.min) / Math.log(sp.max / sp.min) : (v - sp.min) / (sp.max - sp.min), 0, 1);
   const from01 = (t) => { t = clamp(t, 0, 1); const v = sp.log ? sp.min * Math.pow(sp.max / sp.min, t) : sp.min + (sp.max - sp.min) * t; return sp.int ? Math.round(v) : v; };
-  const show = () => { const v = get(), t = to01(v) * 100; knob.style.left = t + '%'; fill.style.width = t + '%'; nm.value = fmt(v, sp); tr.setAttribute('aria-valuenow', fmt(v, sp)); };
+  const show = () => {
+    const v = get(), t = to01(v) * 100;
+    if (vertical) { knob.style.top = (100 - t) + '%'; fill.style.height = t + '%'; } else { knob.style.left = t + '%'; fill.style.width = t + '%'; }
+    nm.value = fmt(v, sp); tr.setAttribute('aria-valuenow', fmt(v, sp));
+  };
   const apply = (v) => { set(v); show(); req(); };
   let drag = null;
   tr.addEventListener('pointerdown', (e) => {
     const r = tr.getBoundingClientRect();
-    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, r, live: e.pointerType !== 'touch' };
-    if (drag.live) { tr.setPointerCapture(e.pointerId); tr.classList.add('on'); beginDraft(); apply(from01((e.clientX - r.left) / r.width)); }
+    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, r, live: vertical || e.pointerType !== 'touch' };
+    if (drag.live) { tr.setPointerCapture(e.pointerId); tr.classList.add('on'); beginDraft(); apply(from01(at(e, r))); }
   });
   tr.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id) return;
@@ -202,13 +207,13 @@ function fader(label, sp, get, set) {
       if (dx < 5 || dx < dy) return;
       drag.live = true; tr.setPointerCapture(e.pointerId); tr.classList.add('on'); beginDraft();
     }
-    apply(from01((e.clientX - drag.r.left) / drag.r.width));
+    apply(from01(at(e, drag.r)));
   });
   const end = (e, tap) => {
     if (!drag || e.pointerId !== drag.id) return;
     const d = drag; drag = null; tr.classList.remove('on');
     if (d.live) { endDraft(); commit(); }
-    else if (tap) { apply(from01((e.clientX - d.r.left) / d.r.width)); commit(); }
+    else if (tap) { apply(from01(at(e, d.r))); commit(); }
   };
   tr.addEventListener('pointerup', (e) => end(e, true));
   tr.addEventListener('pointercancel', (e) => end(e, false));
@@ -221,7 +226,8 @@ function fader(label, sp, get, set) {
   });
   nm.onchange = () => { let v = parseFloat(nm.value); if (!isFinite(v)) { show(); return; } v = clamp(sp.int ? Math.round(v) : v, sp.min, sp.max); apply(v); commit(); };
   lb.ondblclick = () => { apply(sp.def); commit(); };
-  el.append(lb, tr, nm); show(); el.refresh = show;
+  if (vertical) { nm.readOnly = true; nm.tabIndex = -1; el.append(nm, tr, lb); } else el.append(lb, tr, nm);
+  show(); el.refresh = show;
   return el;
 }
 const spec = (s) => ({ min: s[2], max: s[3], def: s[4], ...(s[5] || {}) });
@@ -664,6 +670,7 @@ function panels() { renderSrcs(); renderLayers(); renderSel(); renderBoard(); }
 
 /* ---------------- tools on the picture ---------------- */
 const HINTS = {
+  paint: '絵をなぞると、選んだ塗り方で色がぼけ、伸び、混ざり、櫛の線になり、刻まれ、かすれます。なぞった跡は残るので、あとから下のフェーダー（量・伸び・櫛の目・乱れ・太さ）で、描いた筆跡ぜんぶが一緒に変わります。',
   move: '選んだ層を指でドラッグして動かします。二本指でつまむと大きさと向きが変わります。',
   drag: '選んだ層の上をなぞって画素を引きずります。ねじる・つまむ・ふくらますは、押さえている間ずっと効きます。',
   scissors: '切りたい切れ端の上を横切るように線を引くと、その線で二つに切れて少し離れます。いちばん上にある切れ端が切れます。切ったあとは「動かす」で別々に動かせます。',
@@ -673,17 +680,59 @@ function setTool(t) {
   if (ui.tool === 'region' && t !== 'region' && ui.regionFx) { const fx = ui.regionFx; ui.regionFx = null; if (fx.reg && fx.reg.pts.length < 6) fx.reg = null; renderSel(); commit(); }
   ui.tool = t;
   document.querySelectorAll('[data-tool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === t)));
-  $('modes').hidden = $('brush').hidden = t !== 'drag';
+  $('modes').hidden = t !== 'drag';
+  $('brush').hidden = t !== 'drag' && t !== 'paint';
+  $('paintModes').hidden = t !== 'paint';
   $('cutModes').hidden = t !== 'scissors';
   ui.cutLine = null;
   $('regionBar').hidden = t !== 'region';
   $('toolHint').textContent = HINTS[t];
-  stage.classList.toggle('dragTool', t === 'drag'); stage.classList.toggle('moveTool', t === 'move'); stage.classList.toggle('regionTool', t === 'region' || t === 'scissors');
-  if (t !== 'drag') $('ring').hidden = true;
+  stage.classList.toggle('dragTool', t === 'drag' || t === 'paint'); stage.classList.toggle('moveTool', t === 'move'); stage.classList.toggle('regionTool', t === 'region' || t === 'scissors');
+  if (t !== 'drag' && t !== 'paint') $('ring').hidden = true;
+  renderFullFx();
   drawOverlay();
 }
 document.querySelectorAll('[data-tool]').forEach((b) => { b.onclick = () => setTool(b.dataset.tool); });
-ui.cutMode = 'straight';
+ui.cutMode = 'straight'; ui.pmode = 'smear';
+document.querySelectorAll('[data-pmode]').forEach((b) => {
+  b.onclick = () => { ui.pmode = b.dataset.pmode; document.querySelectorAll('[data-pmode]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); };
+});
+/* 大きく見る: the picture fills the screen; the tools, and the 筆 faders of
+   the chosen layer, sit in a bar under it */
+ui.paintP = { amt: 1, len: 1, teeth: 0.4, jit: 0.25, width: 1 };
+function renderFullFx() {
+  const box = $('fullFx'); if (!box) return;
+  box.innerHTML = '';
+  if (!document.body.classList.contains('full')) return;
+  const L = selL(); if (!L) return;
+  const ft = ui.tool === 'drag' ? 'drag' : 'paint', fx = [...L.fx].reverse().find((f) => f.t === ft);
+  // before the first stroke the faders hold the values the first 筆 will take,
+  // so the bar never changes height under the finger
+  const P = fx ? fx.p : ft === 'paint' ? ui.paintP : null;
+  const mix = h('div', 'mixer');
+  mix.append(
+    fader('大きさ', { min: 0.01, max: 0.35, def: 0.06, log: 1 }, () => ui.brush.r, (v) => { ui.brush.r = v; }, true),
+    fader('強さ', { min: 0.05, max: 1, def: 0.6 }, () => ui.brush.k, (v) => { ui.brush.k = v; }, true),
+  );
+  mix.appendChild(h('span', 'msep'));
+  if (P) for (const q of E.FX[ft].params) mix.appendChild(fader(q[1], spec(q), () => P[q[0]], (v) => { P[q[0]] = v; }, true));
+  const info = h('div', 'mixInfo');
+  info.appendChild(h('span', 'note', layerLabel(S.sel) + ' の' + E.FX[ft].name + '：' + (fx ? fx.strokes.length : 0) + ' 筆'));
+  const back = h('button', 'btn small', '一筆戻す'); back.type = 'button'; back.disabled = !fx || !fx.strokes.length;
+  back.onclick = () => { fx.strokes.pop(); fx.__reset = (fx.__reset || 0) + 1; fx.__v++; renderFullFx(); renderSel(); req(); commit(); };
+  const und = h('button', 'btn small', '戻す'); und.type = 'button'; und.disabled = hist.length < 2; und.onclick = () => { undo(); renderFullFx(); };
+  info.append(back, und);
+  box.append(mix, info);
+}
+function setFull(on) {
+  document.body.classList.toggle('full', on);
+  $('fullBtn').textContent = on ? '閉じる' : '大きく見る';
+  $('fullBtn').setAttribute('aria-pressed', String(on));
+  if (on && ui.tool === 'move') setTool('paint'); else renderFullFx();
+  requestAnimationFrame(() => { fitPreview(); req(); });
+}
+$('fullBtn').onclick = () => setFull(!document.body.classList.contains('full'));
+new ResizeObserver(() => { document.documentElement.style.setProperty('--barH', $('tools').getBoundingClientRect().height + 'px'); }).observe($('tools'));
 document.querySelectorAll('[data-cut]').forEach((b) => {
   b.onclick = () => { ui.cutMode = b.dataset.cut; document.querySelectorAll('[data-cut]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); };
 });
@@ -752,7 +801,7 @@ const docPt = (e) => {
   return { fx, fy, u: fx * S.doc[0] / Lr, v: fy * S.doc[1] / Lr };
 };
 function ringAt(e) {
-  if (ui.tool !== 'drag') return;
+  if (ui.tool !== 'drag' && ui.tool !== 'paint') return;
   const r = cv.getBoundingClientRect(), sr = stage.getBoundingClientRect(), Lr = Math.max(S.doc[0], S.doc[1]);
   const d = 2 * ui.brush.r * Lr * r.width / S.doc[0], ring = $('ring');
   ring.hidden = false; ring.style.width = ring.style.height = d + 'px';
@@ -789,14 +838,16 @@ cv.addEventListener('pointerdown', (e) => {
   const L = selL(); if (!L) return;
   if (ui.tool === 'move') { if (pts.size <= 2) startMove(); return; }
   if (pts.size > 1) return;
-  // drag tool: paint into the last 引きずり of this layer, adding one if needed
-  strokeFx = [...L.fx].reverse().find((f) => f.t === 'drag');
-  if (!strokeFx) { strokeFx = E.newFx('drag', E.sources.length); L.fx.push(strokeFx); renderSel(); renderLayers(); msg(layerLabel(S.sel) + 'に引きずりを足しました。'); }
-  const p = docPt(e);
-  stroke = { m: ui.mode, r: ui.brush.r, k: ui.brush.k, pts: [p.u, p.v] };
+  // drag / paint tool: add to the last 引きずり or 筆 of this layer, adding one if needed
+  const ft = ui.tool === 'paint' ? 'paint' : 'drag';
+  strokeFx = [...L.fx].reverse().find((f) => f.t === ft);
+  if (!strokeFx) { strokeFx = E.newFx(ft, E.sources.length); if (ft === 'paint') Object.assign(strokeFx.p, ui.paintP); L.fx.push(strokeFx); renderSel(); renderLayers(); renderFullFx(); msg(layerLabel(S.sel) + 'に' + E.FX[ft].name + 'を足しました。'); }
+  const p = docPt(e), m = ft === 'paint' ? ui.pmode : ui.mode;
+  stroke = { m, r: ui.brush.r, k: ui.brush.k, pts: [p.u, p.v] };
   strokeFx.strokes.push(stroke); strokeFx.__v++;
   cursor = [p.u, p.v];
-  if (ui.mode !== 'push') timer = setInterval(() => { if (stroke) { stroke.pts.push(cursor[0], cursor[1]); strokeFx.__v++; req(); } }, 40);
+  // twisting, and blurring or mixing in place, keep working while held still
+  if (ft === 'drag' ? m !== 'push' : m === 'blur' || m === 'mix') timer = setInterval(() => { if (stroke) { stroke.pts.push(cursor[0], cursor[1]); strokeFx.__v++; req(); } }, 40);
   ringAt(e); req();
 });
 cv.addEventListener('pointermove', (e) => {
@@ -814,8 +865,9 @@ cv.addEventListener('pointermove', (e) => {
     ghost = { layer: L, m: [a, b, -b, a, p1x - (a * p0x - b * p0y), p1y - (b * p0x + a * p0y)] };
     req(); return;
   }
-  if (stroke && ui.mode === 'push') {
+  if (stroke && (stroke.m === 'push' || strokeFx.t === 'paint')) {
     const p = docPt(e), n = stroke.pts.length;
+    cursor = [p.u, p.v];
     if (Math.hypot(p.u - stroke.pts[n - 2], p.v - stroke.pts[n - 1]) * 256 < 0.5) return;
     stroke.pts.push(p.u, p.v); strokeFx.__v++; req();
   } else if (stroke) { const p = docPt(e); cursor = [p.u, p.v]; }
@@ -842,8 +894,8 @@ function endPointer(e) {
   }
   if (stroke) {
     clearInterval(timer); timer = 0;
-    if (stroke.pts.length < 4 && stroke.m === 'push') { strokeFx.strokes.pop(); strokeFx.__reset = (strokeFx.__reset || 0) + 1; }
-    stroke = null; renderSel(); commit(); req();
+    if (stroke.pts.length < 4 && (stroke.m === 'push' || (strokeFx.t === 'paint' && stroke.m !== 'blur' && stroke.m !== 'mix'))) { strokeFx.strokes.pop(); strokeFx.__reset = (strokeFx.__reset || 0) + 1; }
+    stroke = null; renderSel(); renderFullFx(); commit(); req();
   }
 }
 cv.addEventListener('pointerup', endPointer);

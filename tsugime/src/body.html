@@ -18,11 +18,22 @@
         <div class="badge" id="abBadge" hidden>A を表示中</div>
       </div>
 
-      <div class="tools">
+      <div class="tools" id="tools">
         <div class="seg" role="group" aria-label="手の道具">
           <button type="button" data-tool="move" aria-pressed="true">動かす</button>
           <button type="button" data-tool="drag" aria-pressed="false">引きずる</button>
           <button type="button" data-tool="scissors" aria-pressed="false">鋏</button>
+          <button type="button" data-tool="paint" aria-pressed="false">筆</button>
+          <span class="grow"></span>
+          <button type="button" class="fullBtn" id="fullBtn" aria-pressed="false">大きく見る</button>
+        </div>
+        <div class="seg" id="paintModes" role="group" aria-label="塗り方" hidden>
+          <button type="button" data-pmode="blur" aria-pressed="false">ぼかす</button>
+          <button type="button" data-pmode="smear" aria-pressed="true">伸ばす</button>
+          <button type="button" data-pmode="mix" aria-pressed="false">混ぜる</button>
+          <button type="button" data-pmode="comb" aria-pressed="false">櫛</button>
+          <button type="button" data-pmode="chop" aria-pressed="false">刻む</button>
+          <button type="button" data-pmode="dry" aria-pressed="false">かすれ</button>
         </div>
         <div class="seg" id="cutModes" role="group" aria-label="切り方" hidden>
           <button type="button" data-cut="straight" aria-pressed="true">まっすぐ切る</button>
@@ -36,6 +47,7 @@
           <button type="button" data-mode="blo" aria-pressed="false">ふくらます</button>
         </div>
         <div class="brush" id="brush" hidden></div>
+        <div class="fullFx" id="fullFx"></div>
         <div class="row" id="regionBar" hidden>
           <button class="btn primary" type="button" id="regDone">描き終える</button>
           <button class="btn" type="button" id="regBack">角を一つ戻す</button>

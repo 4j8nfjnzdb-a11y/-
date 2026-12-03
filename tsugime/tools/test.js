@@ -218,6 +218,24 @@ const mad = (x, y) => { let s = 0, k = 0; for (let i = 0; i < x.length; i++) { i
   const bxy = await page.evaluate(() => { const B = window.__tsugime.S.board; const r = [B.on, B.x, B.y]; B.on = false; window.__tsugime.commit(); window.__tsugime.renderNow(); return r; });
   test('dragging on the board moves its point and turns it on', bxy[0] && Math.abs(bxy[1] - 0.8) < 0.03 && Math.abs(bxy[2] - 0.9) < 0.03, JSON.stringify(bxy));
 
+  // 筆: strokes painted bit by bit equal the same strokes painted afresh; faders repaint them; state round-trips
+  const pt = await page.evaluate((G) => {
+    const T = window.__tsugime, E = T.E, S = T.S, keep = S.layers.slice(), grab = eval(G);
+    const L = E.newLayer(1, true); L.scale = 1.6; S.layers = [L]; S.sel = 0;
+    const f = E.newFx('paint'); L.fx = [f];
+    const modes = E.PMODES; const res = {};
+    modes.forEach((m, i) => { const pts = []; for (let j = 0; j <= 30; j++) pts.push(0.08 + j / 30 * 0.84, 0.1 + i * 0.15 + Math.sin(j / 4) * 0.02); f.strokes.push({ m, r: 0.05, k: 0.9, pts: [] }); f.__v++; T.renderNow();
+      const st = f.strokes[f.strokes.length - 1]; for (let j = 0; j < pts.length; j += 6) { st.pts.push(...pts.slice(j, j + 6)); f.__v++; T.renderNow(); } });
+    const a = grab(96); f.__P = null; E.dropCaches(L); T.renderNow(); const b = grab(96);
+    let d = 0; for (let i = 0; i < a.length; i++) d = Math.max(d, Math.abs(a[i] - b[i]));
+    f.p.teeth = 1; f.p.jit = 0.8; T.renderNow(); const c = grab(96); let dc = 0; for (let i = 0; i < a.length; i++) dc += Math.abs(a[i] - c[i]); dc /= a.length * 255;
+    T.commit(); T.renderNow(); const c2 = grab(96); const txt = document.getElementById('stateText').value; T.load(JSON.parse(txt)); T.renderNow(); const e = grab(96); let dr = 0; for (let i = 0; i < c2.length; i++) dr = Math.max(dr, Math.abs(c2[i] - e[i]));
+    const modesBack = T.S.layers[0].fx[0].strokes.map((s) => s.m).join(',');
+    S.layers = keep; T.panels(); T.commit(); T.renderNow();
+    return { d, dc, dr, modesBack };
+  }, GRAB);
+  test('筆: painted bit by bit equals painted afresh; faders repaint all; round-trips', pt.d === 0 && pt.dc > 0.002 && pt.dr <= 2 && pt.modesBack === 'blur,smear,mix,comb,chop,dry', JSON.stringify(pt));
+
   // 範囲: cells outside the reading range stay as they were
   const rng = await page.evaluate((G) => {
     const T = window.__tsugime, E = T.E, S = T.S, keep = S.layers.slice(), L = keep[0], grab = eval(G);

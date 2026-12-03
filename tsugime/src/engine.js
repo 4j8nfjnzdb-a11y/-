@@ -54,7 +54,7 @@ function newFx(t, srcCount) {
   const n = srcCount || sources.length;
   if (fx.o && 'src' in fx.o && fx.o.src < 0) fx.o.src = Math.max(0, n - 1);
   if (fx.o && 'srcs' in fx.o) fx.o.srcs = [-1, n > 1 ? 1 : 0, n > 2 ? 2 : n > 1 ? 1 : 0].slice(0, d.opts.srcs.length);
-  if (t === 'drag') fx.strokes = [];
+  if (t === 'drag' || d.modes) fx.strokes = [];
   fx.__v = 0;
   return fx;
 }
@@ -378,7 +378,7 @@ const RUN = { drag: fxDrag, refl: fxRefl, shift: fxShift, cuts: fxCuts, tone: fx
 /* ---------------- rendering with per-stage caches ---------------- */
 const caches = new WeakMap();
 const r4 = (v) => Math.round(v * 1e4) / 1e4;
-function fxKey(fx) { return JSON.stringify([fx.t, fx.on, fx.p, fx.o || 0, fx.t === 'drag' ? [fx.__v, fx.__reset || 0] : 0, fx.reg && fx.reg.pts.length >= 6 ? fx.reg : 0]); }
+function fxKey(fx) { return JSON.stringify([fx.t, fx.on, fx.p, fx.o || 0, fx.strokes ? [fx.__v, fx.__reset || 0] : 0, fx.reg && fx.reg.pts.length >= 6 ? fx.reg : 0]); }
 /* 領域: a polygon drawn on the picture limits a device to inside (or outside) it */
 const maskCache = new Map();
 function regionMask(reg, W, H) {
@@ -511,7 +511,7 @@ function serialize(S) {
         const p = {}; for (const k in fx.p) p[k] = R(fx.p[k]);
         const e = [fx.t, p];
         if (fx.o) e.push(fx.o);
-        if (fx.t === 'drag') e.push(fx.strokes.map((s) => [MODES.indexOf(s.m), R(s.r, 4), R(s.k, 2), ...s.pts.map((v) => R(v, 4))]));
+        if (fx.strokes) { const ML = FX[fx.t].modes || MODES; e.push(fx.strokes.map((s) => [ML.indexOf(s.m), R(s.r, 4), R(s.k, 2), ...s.pts.map((v) => R(v, 4))])); }
         if (fx.reg && fx.reg.pts.length >= 6) e.push(['reg', fx.reg.inv ? 1 : 0, ...fx.reg.pts.map((v) => R(v, 4))]);
         if (!fx.on) e.push('off');
         return e;
@@ -531,7 +531,7 @@ function quantize(S) {
       for (const k in fx.p) fx.p[k] = R(fx.p[k]);
       if (L.gen) L.gen = Math.round(L.gen);
       if (fx.reg) fx.reg.pts = fx.reg.pts.map((v) => R(v, 4));
-      if (fx.t !== 'drag') continue;
+      if (!fx.strokes) continue;
       let ch = false;
       for (const s of fx.strokes) {
         const r = R(s.r, 4), k = R(s.k, 2), pts = s.pts.map((v) => R(v, 4));
@@ -576,8 +576,9 @@ function deserialize(o) {
       }
       const rg = e.find((x) => Array.isArray(x) && x[0] === 'reg');
       if (rg && rg.length >= 8) fx.reg = { inv: !!rg[1], pts: rg.slice(2).map((v) => num(v, 0.5, -1, 2)) };
-      if (fx.t === 'drag' && Array.isArray(e[k])) {
-        fx.strokes = e[k].filter((s) => Array.isArray(s) && s.length >= 5).map((s) => ({ m: MODES[s[0]] || 'push', r: num(s[1], 0.05, 0.002, 1), k: num(s[2], 0.5, 0, 1), pts: s.slice(3).map((v) => num(v, 0, -1, 3)) }));
+      if (fx.strokes && Array.isArray(e[k])) {
+        const ML = FX[fx.t].modes || MODES;
+        fx.strokes = e[k].filter((s) => Array.isArray(s) && s.length >= 5).map((s) => ({ m: ML[s[0]] || ML[0], r: num(s[1], 0.05, 0.002, 1), k: num(s[2], 0.5, 0, 1), pts: s.slice(3).map((v) => num(v, 0, -1, 3)) }));
         k++;
       }
       if (e[k] === 'off' || e.includes('off')) fx.on = false;
