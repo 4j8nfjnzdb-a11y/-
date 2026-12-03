@@ -197,3 +197,5 @@ body.full .tools .seg button,body.full .tools .btn{padding:5px 10px;min-height:3
 body.full .tools > .row:last-child{display:none}
 body.full .trk.vtrk{height:100px}
 @media (max-height:700px){body.full .trk.vtrk{height:80px}}
+.layers li.top{border-style:dashed}
+.layers li.top .nm{font-weight:700}

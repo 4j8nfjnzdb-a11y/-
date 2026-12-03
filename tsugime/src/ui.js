@@ -8,20 +8,28 @@ const { clamp } = E;
 
 const S = { doc: [1600, 1600], bg: '#000000', layers: [], sel: -1, board: { on: false, n: 1, x: 0.5, y: 0, t: [-2, -2, -2] } };
 /* 筆 over the whole picture: a 筆 that paints what is seen, after all the layers */
-S.finish = null; S.finishDrag = null; // 引きずり over the whole picture comes first, then 筆
-const finishFx = () => { if (!S.finish) { S.finish = E.newFx('paint'); Object.assign(S.finish.p, { amt: 1, len: 1, teeth: 0.4, jit: 0.25, width: 1 }); } return S.finish; };
-const finishDragFx = () => { if (!S.finishDrag) S.finishDrag = E.newFx('drag'); return S.finishDrag; };
-const has = (f) => !!(f && f.on && f.strokes.length);
-const finishOn = () => has(S.finish) || has(S.finishDrag);
-/* the whole picture with the finishing 引きずり and 筆 on it */
+/* 絵全体: a chain that works on what is seen (all layers composited):
+   the whole-picture 筆 first, then 引きずり, then any devices added to it, so
+   those devices take the painting with everything else */
+S.top = { fx: [] };
+const topOf = (t) => S.top.fx.find((f) => f.t === t);
+const finishFx = () => { let f = topOf('paint'); if (!f) { f = E.newFx('paint'); Object.assign(f.p, { amt: 1, len: 1, teeth: 0.4, jit: 0.25, width: 1 }); S.top.fx.unshift(f); } return f; };
+const finishDragFx = () => { let f = topOf('drag'); if (!f) { f = E.newFx('drag'); S.top.fx.splice(S.top.fx.findIndex((x) => x.t === 'paint') + 1, 0, f); } return f; };
+const topActive = (fx) => fx.on && (!fx.strokes || fx.strokes.length > 0);
+const finishOn = () => S.top.fx.some(topActive);
+const sig = (fx) => JSON.stringify([fx.t, fx.p, fx.o || 0, fx.__v || 0, fx.__reset || 0, fx.reg || 0]);
+/* the whole picture through the 絵全体 chain, each stage kept until it or what is under it changes */
 function finished(w, hh) {
-  let buf = compositeBuffer(w, hh);
-  if (has(S.finishDrag)) {
-    const D = S.finishDrag, key = ui.comp.key + '|' + JSON.stringify([D.p, D.__v, D.__reset || 0]);
-    if (!ui.dragC || ui.dragC.key !== key) ui.dragC = { key, buf: E.runFx(D, buf, w, hh, { doc: S.doc }) };
-    buf = ui.dragC.buf;
-  }
-  if (has(S.finish)) buf = E.runFx(S.finish, buf, w, hh, { doc: S.doc });
+  let buf = compositeBuffer(w, hh), key = ui.comp.key;
+  if (!ui.topC) ui.topC = [];
+  S.top.fx.forEach((fx, i) => {
+    if (!topActive(fx)) return;
+    key += '|' + sig(fx);
+    const c = ui.topC[i];
+    if (c && c.key === key) { buf = c.buf; return; }
+    buf = E.runFx(fx, buf, w, hh, { doc: S.doc });
+    ui.topC[i] = { key, buf };
+  });
   return buf;
 }
 const shellOf = (fx) => ({ src: 0, crop: [0.5, 0.5, 1, 1], pos: [0.5, 0.5], rot: 0, scale: 1, op: 1, blend: 'source-over', vis: true, mask: { k: 'rect', th: 0.5, soft: 0.08, inv: false }, clips: [], fx: [fx] });
@@ -58,11 +66,15 @@ function beginDraft() { draft++; }
 function endDraft() { draft = Math.max(0, draft - 1); if (!draft) req(); }
 function draw() {
   pending = false;
+  const tProf = performance.now();
+  try { draw0(); } finally { if (window.__prof) window.__prof.push(performance.now() - tProf); }
+}
+function draw0() {
   if (ui.showA && ui.A) { if (GL.ok) GL.canvas.style.display = 'none'; ctx.fillStyle = S.bg; ctx.fillRect(0, 0, W, H); ctx.drawImage(ui.A, 0, 0, W, H); drawOverlay(); return; }
   const t0 = performance.now(), k = draft && !ghost ? 1 / ui.draftDiv : 1;
   const dw = Math.max(16, Math.round(W * k)), dh = Math.max(16, Math.round(H * k));
   const gc = GL.ok ? GL.canvas : null;
-  if (finishOn()) {
+  if (finishOn() && !ghost) {
     // paint over what is seen: the composite (cached while nothing under it changes), then the strokes
     if (gc) gc.style.display = 'none';
     const w = k < 1 ? dw : W, hh = k < 1 ? dh : H, out = finished(w, hh);
@@ -292,13 +304,19 @@ $('brush').append(
 function layerLabel(i) { return '層' + (i + 1); }
 function renderLayers() {
   const ol = $('layers'); ol.innerHTML = '';
+  {
+    const li = h('li', 'top' + (ui.topSel ? ' sel' : '')), nm = h('button', 'nm', '絵全体'); nm.type = 'button';
+    nm.appendChild(h('small', '', S.top.fx.length ? S.top.fx.map((f) => E.FX[f.t].name + (f.strokes ? '（' + f.strokes.length + '）' : '')).join('→') : '重ねた絵に効く装置（筆・引きずり・ほか）'));
+    nm.onclick = () => { ui.topSel = true; renderLayers(); renderSel(); };
+    li.appendChild(nm); ol.appendChild(li);
+  }
   for (let i = S.layers.length - 1; i >= 0; i--) {
-    const L = S.layers[i], li = h('li', i === S.sel ? 'sel' : '');
+    const L = S.layers[i], li = h('li', i === S.sel && !ui.topSel ? 'sel' : '');
     const eye = h('button', 'eye', '見'); eye.type = 'button'; eye.setAttribute('aria-pressed', String(L.vis)); eye.title = '表示';
     eye.onclick = () => { L.vis = !L.vis; renderLayers(); req(); commit(); };
     const nm = h('button', 'nm', layerLabel(i)); nm.type = 'button';
     const s = E.sources[L.src]; nm.appendChild(h('small', '', (s ? '写真' + (L.src + 1) : '写真なし') + (L.fx.length ? ' · ' + L.fx.map((f) => E.FX[f.t].name).join('→') : '')));
-    nm.onclick = () => { S.sel = i; panels(); };
+    nm.onclick = () => { S.sel = i; ui.topSel = false; panels(); };
     const up = h('button', 'btn x', '↑'); up.type = 'button'; up.title = '前へ'; up.disabled = i === S.layers.length - 1;
     up.onclick = () => { [S.layers[i], S.layers[i + 1]] = [S.layers[i + 1], S.layers[i]]; S.sel = i + 1; panels(); req(); commit(); };
     const dn = h('button', 'btn x', '↓'); dn.type = 'button'; dn.title = '後ろへ'; dn.disabled = i === 0;
@@ -315,8 +333,29 @@ $('addLayer').onclick = () => {
 };
 
 /* ---------------- the selected layer ---------------- */
+function renderTop(box) {
+  box.hidden = false;
+  const head = h('div', 'boxHead'); head.appendChild(h('h2', '', '絵全体の設定')); box.appendChild(head);
+  box.appendChild(h('p', 'note', '全部の層を重ねた絵に、上から順に効きます。「効かせる先：絵全体」で描いた筆と引きずりもここに入り、その後に足した装置は、描いた跡ごと処理します。'));
+  const list = h('div', 'fxList');
+  S.top.fx.forEach((fx, i) => list.appendChild(fxCard(S.top, fx, i)));
+  if (!S.top.fx.length) list.appendChild(h('p', 'note', 'まだありません。'));
+  const add = h('div', 'addGroups');
+  for (const [grp, label] of [['cut', '鋏と数式'], ['form', '形と光'], ['sound', '音のアプリから'], ['trio', '三つから（「この層」は重ねた絵）']]) {
+    const row = h('div', 'addFx'); row.appendChild(h('span', 'addLb', label));
+    for (const t of E.FX_ORDER) {
+      if (E.FX[t].group !== grp || t === 'paint' || t === 'drag') continue;
+      const b = h('button', 'btn small', '+ ' + E.FX[t].name); b.type = 'button';
+      b.onclick = () => { S.top.fx.push(E.newFx(t, E.sources.length)); renderSel(); renderLayers(); req(); commit(); };
+      row.appendChild(b);
+    }
+    add.appendChild(row);
+  }
+  const sect = h('div', 'sect'); sect.append(list, add); box.appendChild(sect);
+}
 function renderSel() {
   const box = $('selBox'), L = selL(); box.innerHTML = '';
+  if (ui.topSel) { renderTop(box); return; }
   box.hidden = !L;
   if (!L) return;
   const head = h('div', 'boxHead'); head.appendChild(h('h2', '', layerLabel(S.sel) + ' の設定')); box.appendChild(head);
@@ -718,6 +757,7 @@ $('mPlay').onclick = () => {
 $('mRoll').onclick = () => { ui.mRoll = !ui.mRoll; renderBoard(); };
 function panels() { renderSrcs(); renderLayers(); renderSel(); renderBoard(); }
 
+const r4 = (v) => Math.round(v * 1e4) / 1e4;
 /* ---------------- tools on the picture ---------------- */
 const HINTS = {
   paint: '絵をなぞると、選んだ塗り方で色がぼけ、伸び、混ざり、櫛の線になり、刻まれ、かすれます。なぞった跡は残るので、あとから下のフェーダー（量・伸び・櫛の目・乱れ・太さ）で、描いた筆跡ぜんぶが一緒に変わります。',
@@ -758,8 +798,9 @@ function renderFullFx() {
   const box = $('fullFx'); if (!box) return;
   box.innerHTML = '';
   if (!document.body.classList.contains('full')) return;
-  const L = selL(); if (!L) return;
+  const L = selL();
   const ft = ui.tool === 'drag' ? 'drag' : 'paint', toAll = ui.paintTo === 'all';
+  if (!L && !toAll) return;
   const fx = toAll ? (ft === 'paint' ? finishFx() : finishDragFx()) : [...L.fx].reverse().find((f) => f.t === ft);
   // before the first stroke the faders hold the values the first 筆 will take,
   // so the bar never changes height under the finger
@@ -888,23 +929,30 @@ cv.addEventListener('pointerdown', (e) => {
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (ui.tool === 'move' && pts.size === 1) {
     const r = cv.getBoundingClientRect(), hit = pickAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
-    if (hit >= 0 && hit !== S.sel) { S.sel = hit; renderLayers(); renderSel(); }
+    if (hit >= 0 && (hit !== S.sel || ui.topSel)) { S.sel = hit; ui.topSel = false; renderLayers(); renderSel(); }
   }
-  const L = selL(); if (!L) return;
-  if (ui.tool === 'move') { if (pts.size <= 2) startMove(); return; }
+  const L = selL();
+  if (ui.tool === 'move') { if (L && pts.size <= 2) startMove(); return; }
   if (pts.size > 1) return;
+  if (!L && ui.paintTo !== 'all') return;
   // drag / paint tool: add to the last 引きずり or 筆 of this layer, adding one if needed;
   // the brush paints the whole picture unless 選んだ層 is chosen
   const ft = ui.tool === 'paint' ? 'paint' : 'drag';
   strokeFx = ui.paintTo === 'all' ? (ft === 'paint' ? finishFx() : finishDragFx()) : [...L.fx].reverse().find((f) => f.t === ft);
-  if ((strokeFx === S.finish || strokeFx === S.finishDrag) && !strokeFx.strokes.length) setTimeout(renderFullFx, 0);
-  if (!strokeFx) { strokeFx = E.newFx(ft, E.sources.length); if (ft === 'paint') Object.assign(strokeFx.p, ui.paintP); L.fx.push(strokeFx); renderSel(); renderLayers(); renderFullFx(); msg(layerLabel(S.sel) + 'に' + E.FX[ft].name + 'を足しました。'); }
+  if (ui.paintTo === 'all' && !strokeFx.strokes.length) setTimeout(() => { renderFullFx(); renderLayers(); }, 0);
+  // a layer's own 筆 or 引きずり goes at the head of its chain, so the devices
+  // already on the layer work on what is painted
+  if (!strokeFx) { strokeFx = E.newFx(ft, E.sources.length); if (ft === 'paint') Object.assign(strokeFx.p, ui.paintP); L.fx.unshift(strokeFx); renderSel(); renderLayers(); renderFullFx(); msg(layerLabel(S.sel) + 'の先頭に' + E.FX[ft].name + 'を足しました。この層の装置は、描いた跡にも効きます。'); }
   const p = docPt(e), m = ft === 'paint' ? ui.pmode : ui.mode;
-  stroke = { m, r: ui.brush.r, k: ui.brush.k, pts: [p.u, p.v] };
+  // points are kept at the precision the state text carries, so finishing a
+  // stroke never forces every stroke to be painted again
+  stroke = { m, r: r4(ui.brush.r), k: Math.round(ui.brush.k * 100) / 100, pts: [r4(p.u), r4(p.v)] };
   strokeFx.strokes.push(stroke); strokeFx.__v++;
   cursor = [p.u, p.v];
   // twisting, and blurring or mixing in place, keep working while held still
-  if (ft === 'drag' ? m !== 'push' : m === 'blur' || m === 'mix') timer = setInterval(() => { if (stroke) { stroke.pts.push(cursor[0], cursor[1]); strokeFx.__v++; req(); } }, 40);
+  if (ft === 'drag' ? m !== 'push' : m === 'blur' || m === 'mix') timer = setInterval(() => { if (stroke) { stroke.pts.push(r4(cursor[0]), r4(cursor[1])); strokeFx.__v++; req(); } }, 40);
+  // if a full drawing has been slow, draw coarsely while the finger is down
+  if (ui.lastMs > 110) { ui.strokeDraft = true; beginDraft(); }
   ringAt(e); req();
 });
 cv.addEventListener('pointermove', (e) => {
@@ -926,7 +974,7 @@ cv.addEventListener('pointermove', (e) => {
     const p = docPt(e), n = stroke.pts.length;
     cursor = [p.u, p.v];
     if (Math.hypot(p.u - stroke.pts[n - 2], p.v - stroke.pts[n - 1]) * 256 < 0.5) return;
-    stroke.pts.push(p.u, p.v); strokeFx.__v++; req();
+    stroke.pts.push(r4(p.u), r4(p.v)); strokeFx.__v++; req();
   } else if (stroke) { const p = docPt(e); cursor = [p.u, p.v]; }
 });
 function endPointer(e) {
@@ -951,6 +999,7 @@ function endPointer(e) {
   }
   if (stroke) {
     clearInterval(timer); timer = 0;
+    if (ui.strokeDraft) { ui.strokeDraft = false; endDraft(); }
     if (stroke.pts.length < 4 && (stroke.m === 'push' || (strokeFx.t === 'paint' && stroke.m !== 'blur' && stroke.m !== 'mix'))) { strokeFx.strokes.pop(); strokeFx.__reset = (strokeFx.__reset || 0) + 1; }
     stroke = null; renderSel(); renderFullFx(); commit(); req();
   }
@@ -963,7 +1012,7 @@ cv.addEventListener('pointerleave', () => { if (!stroke) $('ring').hidden = true
 const hist = [];
 function stateText() {
   const o = E.serialize(S); o.aspect = ui.aspect;
-  for (const [k, f] of [['finish', S.finish], ['finishDrag', S.finishDrag]]) if (f && f.strokes.length) { E.quantize({ layers: [shellOf(f)] }); o[k] = E.serialize({ doc: S.doc, bg: S.bg, layers: [shellOf(f)] }).layers[0].fx[0]; }
+  if (S.top.fx.length) { const sh = Object.assign(shellOf(null), { fx: S.top.fx }); E.quantize({ layers: [sh] }); o.top = E.serialize({ doc: S.doc, bg: S.bg, layers: [sh] }).layers[0].fx; }
   const B = S.board; o.board = { on: B.on ? 1 : 0, n: B.n, x: Math.round(B.x * 1000) / 1000, y: Math.round(B.y * 1000) / 1000, t: B.t };
   const L = o.layers; delete o.layers;
   return JSON.stringify(o).slice(0, -1) + ',"layers":[\n' + L.map((l) => JSON.stringify(l)).join(',\n') + ']}';
@@ -985,8 +1034,9 @@ function load(o) {
     ? { on: !!b.on, n: num(b.n, 1, -99999, 99999) | 0, x: num(b.x, 0.5, 0, 1), y: num(b.y, 0, 0, 1), t: Array.isArray(b.t) && b.t.length === 3 ? b.t.map((v) => num(v, -2, -2, 999) | 0) : [-2, -2, -2] }
     : { on: false, n: 1, x: 0.5, y: 0, t: [-2, -2, -2] };
   ui.glide = null;
-  S.finish = null; S.finishDrag = null; ui.comp = null; ui.dragC = null;
-  for (const k of ['finish', 'finishDrag']) if (Array.isArray(o[k])) { try { S[k] = E.deserialize({ tsugime: 1, layers: [{ src: 0, fx: [o[k]] }] }).layers[0].fx[0] || null; } catch (_) { S[k] = null; } }
+  ui.comp = null; ui.topC = null;
+  let topList = Array.isArray(o.top) ? o.top : [o.finish, o.finishDrag].filter(Array.isArray); // older texts kept 筆 and 引きずり apart
+  try { S.top = { fx: topList.length ? E.deserialize({ tsugime: 1, layers: [{ src: 0, fx: topList }] }).layers[0].fx : [] }; } catch (_) { S.top = { fx: [] }; }
   ui.long = Math.max(S.doc[0], S.doc[1]);
   $('aspect').value = ui.aspect; $('long').value = [1600, 2400, 3200].includes(ui.long) ? ui.long : 1600; $('bg').value = S.bg;
   fitPreview(); panels(); req();
@@ -1034,10 +1084,8 @@ function renderFull() {
   if (S.board.on && GL.ok) { g.drawImage(GL.composite(boardItems(w, hh, false), S.bg, w, hh), 0, 0, w, hh); req(); }
   else E.render(S, g, w, hh, null, false);
   if (finishOn()) {
-    const keep = S.finish && S.finish.__P;
     let out = E.premul(g.getImageData(0, 0, w, hh).data);
-    if (has(S.finishDrag)) out = E.runFx(S.finishDrag, out, w, hh, { doc: S.doc });
-    if (has(S.finish)) { out = E.runFx(S.finish, out, w, hh, { doc: S.doc }); S.finish.__P = keep; }
+    for (const fx of S.top.fx) { if (!topActive(fx)) continue; const keep = fx.__P; out = E.runFx(fx, out, w, hh, { doc: S.doc }); if (fx.__P) fx.__P = keep; }
     const id = g.createImageData(w, hh), d = id.data;
     for (let i = 0; i < out.length; i += 4) { const a = out[i + 3]; if (!a) continue; const q = 255 / a; d[i] = out[i] * q; d[i + 1] = out[i + 1] * q; d[i + 2] = out[i + 2] * q; d[i + 3] = a; }
     g.putImageData(id, 0, 0);

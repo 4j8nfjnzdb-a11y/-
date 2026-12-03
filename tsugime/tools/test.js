@@ -88,13 +88,13 @@ const mad = (x, y) => { let s = 0, k = 0; for (let i = 0; i < x.length; i++) { i
   await page.mouse.down(); await page.waitForTimeout(400); await page.mouse.up();
   await page.waitForTimeout(100);
   // 引きずる acts on the whole picture by default
-  const dr = await page.evaluate(() => { const f = window.__tsugime.S.finishDrag; return f ? f.strokes.map((s) => [s.m, s.pts.length]) : null; });
+  const dr = await page.evaluate(() => { const f = window.__tsugime.S.top.fx.find((x) => x.t === 'drag'); return f ? f.strokes.map((s) => [s.m, s.pts.length]) : null; });
   test('drag tool records strokes on the whole picture', dr && dr.length === 2 && dr[0][0] === 'push' && dr[1][0] === 'twl' && dr[1][1] >= 10, JSON.stringify(dr));
-  const onoff = await page.evaluate((G) => { const T = window.__tsugime, grab = eval(G), f = T.S.finishDrag;
+  const onoff = await page.evaluate((G) => { const T = window.__tsugime, grab = eval(G), f = T.S.top.fx.find((x) => x.t === 'drag');
     T.renderNow(); const a = grab(128); f.on = false; T.renderNow(); const b = grab(128); f.on = true; T.renderNow();
     let s = 0, n = 0; for (let i = 0; i < a.length; i++) { if (i % 4 === 3) continue; s += Math.abs(a[i] - b[i]); n++; }
     const F = T.E.fieldFor(f, T.S.doc); let mx = 0; for (let i = 0; i < F.dx.length; i++) mx = Math.max(mx, Math.hypot(F.dx[i], F.dy[i]));
-    T.S.finishDrag = null; T.commit(); T.renderNow();
+    T.S.top = { fx: [] }; T.commit(); T.renderNow();
     return [s / n / 255, mx]; }, GRAB);
   test('strokes move the picture', onoff[0] > 0.0003 && onoff[1] > 0.02, 'mad on/off ' + onoff[0].toFixed(4) + ', max displacement ' + onoff[1].toFixed(3));
 
@@ -243,17 +243,31 @@ const mad = (x, y) => { let s = 0, k = 0; for (let i = 0; i < x.length; i++) { i
     const T = window.__tsugime, S = T.S, grab = eval(G);
     S.sel = S.layers.length - 1; T.panels(); T.renderNow(); const a = grab(64);
     T.ui.paintTo = 'all';
-    const f = (S.finish = T.E.newFx('paint')); const pts = []; for (let j = 0; j <= 40; j++) pts.push(0.05 + j / 40 * 0.9, 0.2);
+    const f = T.E.newFx('paint'); S.top = { fx: [f] }; const pts = []; for (let j = 0; j <= 40; j++) pts.push(0.05 + j / 40 * 0.9, 0.2);
     f.strokes.push({ m: 'smear', r: 0.08, k: 0.85, pts }); f.__v++; T.renderNow(); const b = grab(64);
     f.p.width = 2.5; T.renderNow(); const c = grab(64);
     T.commit(); T.renderNow(); const c2 = grab(64); const txt = document.getElementById('stateText').value; T.load(JSON.parse(txt)); T.renderNow(); const d2 = grab(64);
     const m = (x, y) => { let s = 0; for (let i = 0; i < x.length; i++) if (i % 4 !== 3) s += Math.abs(x[i] - y[i]); return s / (x.length * 0.75) / 255; };
     let rt = 0; for (let i = 0; i < c2.length; i++) rt = Math.max(rt, Math.abs(c2[i] - d2[i]));
-    const back = !!(S.finish && S.finish.strokes.length === 1);
-    S.finish = null; T.commit(); T.renderNow();
+    const back = !!(S.top.fx[0] && S.top.fx[0].strokes.length === 1);
+    S.top = { fx: [] }; T.commit(); T.renderNow();
     return { stroke: m(a, b), fader: m(b, c), rt, back };
   }, GRAB);
   test('筆 on the whole picture: changes it, faders repaint, round-trips', wp.stroke > 0.005 && wp.fader > 0.003 && wp.rt <= 2 && wp.back, JSON.stringify(wp));
+
+  // 絵全体: a device added after the whole-picture brush works on what was painted
+  const tp = await page.evaluate((G) => {
+    const T = window.__tsugime, E = T.E, S = T.S, grab = eval(G);
+    const brush = () => { const f = E.newFx('paint'); const pts = []; for (let j = 0; j <= 30; j++) pts.push(Math.round((0.1 + j / 30 * 0.8) * 1e4) / 1e4, Math.round((0.15 + j / 30 * 0.7) * 1e4) / 1e4); f.strokes.push({ m: 'smear', r: 0.08, k: 0.9, pts }); return f; };
+    const g = () => { T.ui.comp = null; T.ui.topC = null; T.renderNow(); return grab(64); };
+    S.top = { fx: [brush(), E.newFx('perturb')] }; const X = g();
+    S.top = { fx: [E.newFx('perturb'), brush()] }; const Y = g();
+    let d = 0; for (let i = 0; i < X.length; i++) if (i % 4 !== 3) d += Math.abs(X[i] - Y[i]); d /= X.length * 0.75 * 255;
+    T.commit(); const txt = document.getElementById('stateText').value; S.top = { fx: [] }; T.load(JSON.parse(txt)); const types = S.top.fx.map((f) => f.t).join(',');
+    S.top = { fx: [] }; T.commit(); T.renderNow();
+    return { d, types };
+  }, GRAB);
+  test('絵全体: a device after the brush takes the painting; the chain round-trips', tp.d > 0.01 && tp.types === 'perturb,paint', JSON.stringify(tp));
 
   // 範囲: cells outside the reading range stay as they were
   const rng = await page.evaluate((G) => {

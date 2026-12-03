@@ -16,7 +16,7 @@ const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; 
 /* ---------------- photographs ---------------- */
 const sources = [];
 let srcSeq = 0;
-const MAXSRC = 3200;
+const MAXSRC = 2400; // larger photographs are drawn down on loading: memory is the phone's limit
 function addSource(img, name) {
   const iw = img.naturalWidth || img.videoWidth || img.width, ih = img.naturalHeight || img.videoHeight || img.height;
   const k = Math.min(1, MAXSRC / Math.max(iw, ih));

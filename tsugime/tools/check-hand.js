@@ -25,7 +25,7 @@ fs.mkdirSync(OUT, { recursive: true });
   const box = async () => p.locator('#cv').boundingBox();
   const strokeAt = async (y, hold) => { const cb = await box(); await p.mouse.move(cb.x + cb.width * 0.08, cb.y + cb.height * y); await p.mouse.down(); if (hold) { await p.waitForTimeout(hold); } else { await p.mouse.move(cb.x + cb.width * 0.92, cb.y + cb.height * (y + 0.02), { steps: 30 }); } await p.mouse.up(); await p.waitForTimeout(60); };
   const holdAt = async (x, y, ms) => { const cb = await box(); await p.mouse.move(cb.x + cb.width * x, cb.y + cb.height * y); await p.mouse.down(); await p.mouse.move(cb.x + cb.width * (x + 0.002), cb.y + cb.height * y); await p.waitForTimeout(ms); await p.mouse.up(); await p.waitForTimeout(60); };
-  const reset = () => p.evaluate(() => { const T = window.__tsugime; T.S.finish = null; T.S.finishDrag = null; T.ui.dragC = null; for (const L of T.S.layers) L.fx = L.fx.filter((f) => f.t !== 'paint' && f.t !== 'drag'); T.ui.comp = null; T.panels(); T.commit(); T.renderNow(); });
+  const reset = () => p.evaluate(() => { const T = window.__tsugime; T.S.top = { fx: [] }; T.ui.topC = null; for (const L of T.S.layers) L.fx = L.fx.filter((f) => f.t !== 'paint' && f.t !== 'drag'); T.ui.comp = null; T.panels(); T.commit(); T.renderNow(); });
   const rows = [];
   const save = async (name) => { const url = await p.evaluate(() => { const T = window.__tsugime; T.renderNow(); return document.getElementById('cv').toDataURL('image/jpeg', 0.85); }); fs.writeFileSync(OUT + '/' + name + '.jpg', Buffer.from(url.split(',')[1], 'base64')); };
   // ---------- 筆, whole picture
@@ -38,13 +38,13 @@ fs.mkdirSync(OUT, { recursive: true });
     const r = { tool: '筆 ' + mode, stroke: band(a, s1, 0.38, 0.55) };
     await save('paint_' + mode);
     // faders, to each end
-    const fr = await p.evaluate(() => { const T = window.__tsugime, f = T.S.finish; if (!f) return null; return Object.keys(f.p); });
+    const fr = await p.evaluate(() => { const T = window.__tsugime, f = T.S.top.fx.find((x) => x.t === 'paint'); if (!f) return null; return Object.keys(f.p); });
     r.faders = {};
     if (fr) for (const k of fr) {
-      const spec = await p.evaluate((k) => { const d = window.__tsugime.E.FX.paint.params.find((q) => q[0] === k); return [d[2], d[3], window.__tsugime.S.finish.p[k]]; }, k);
+      const spec = await p.evaluate((k) => { const d = window.__tsugime.E.FX.paint.params.find((q) => q[0] === k); return [d[2], d[3], window.__tsugime.S.top.fx.find((x) => x.t === 'paint').p[k]]; }, k);
       let best = 0;
-      for (const v of [spec[0], spec[1]]) { await p.evaluate(([k, v]) => { const T = window.__tsugime; T.S.finish.p[k] = v; }, [k, v]); const g = await grab(); best = Math.max(best, band(s1, g, 0.3, 0.62)[0]); }
-      await p.evaluate(([k, v]) => { window.__tsugime.S.finish.p[k] = v; }, [k, spec[2]]);
+      for (const v of [spec[0], spec[1]]) { await p.evaluate(([k, v]) => { const T = window.__tsugime; T.S.top.fx.find((x) => x.t === 'paint').p[k] = v; }, [k, v]); const g = await grab(); best = Math.max(best, band(s1, g, 0.3, 0.62)[0]); }
+      await p.evaluate(([k, v]) => { window.__tsugime.S.top.fx.find((x) => x.t === 'paint').p[k] = v; }, [k, spec[2]]);
       r.faders[k] = best;
     }
     // hold still at a boundary for a second
