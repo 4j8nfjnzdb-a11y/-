@@ -62,13 +62,13 @@ function turnCarried(b, ang, settle) {
   b.car = out;
 }
 function blurDab(buf, W, H, cx, cy, R, k) {
-  const Rc = Math.ceil(R), R2 = R * R, o = Math.max(1, Math.round(R * 0.14));
+  const Rc = Math.ceil(R), R2 = R * R, o = Math.max(1, Math.round(R * 0.22));
   for (let j = -Rc; j <= Rc; j++) {
     const y = cy + j; if (y < 0 || y >= H) continue;
     for (let i = -Rc; i <= Rc; i++) {
       const x = cx + i; if (x < 0 || x >= W) continue;
       const d2 = (i * i + j * j) / R2; if (d2 >= 1) continue;
-      const w = Math.min(1, (1 - d2) * (1 - d2) * k * 0.85), p = (y * W + x) * 4;
+      const w = Math.min(1, (1 - d2) * (1 - d2) * k), p = (y * W + x) * 4;
       const xa = Math.max(0, x - o), xb = Math.min(W - 1, x + o), ya = Math.max(0, y - o), yb = Math.min(H - 1, y + o);
       const P = [p, (y * W + xa) * 4, (y * W + xb) * 4, (ya * W + x) * 4, (yb * W + x) * 4, (ya * W + xa) * 4, (ya * W + xb) * 4, (yb * W + xa) * 4, (yb * W + xb) * 4];
       for (let c = 0; c < 4; c++) { let s = 0; for (const t of P) s += buf[t + c]; buf[p + c] += (s / 9 - buf[p + c]) * w; }
@@ -89,7 +89,7 @@ function startStroke(s, p, Lb, si) {
   return st;
 }
 function dab(st, buf, W, H, x, y, p) {
-  const s = st.s, R = st.R, k = Math.min(1.4, s.k * p.amt), keep = clamp(0.5 + 0.24 * p.len, 0, 0.985);
+  const s = st.s, R = st.R, k = Math.min(1.5, s.k * p.amt * 1.2), keep = clamp(0.64 + 0.18 * p.len, 0, 0.985);
   // 乱れ: the path wanders and the pressure wavers
   const j1 = (vn(st.t * 0.05, 0.5, st.si) - 0.5) * 2, j2 = vn(st.t * 0.11, 3.5, st.si);
   const px = -st.dir[1], py = st.dir[0];
@@ -111,7 +111,7 @@ function dab(st, buf, W, H, x, y, p) {
     if (ph < 0.55 - p.jit * 0.25 * j2) smearDab(b, buf, W, H, cx, cy, Math.min(1.4, kk * 1.3), keep);
     else b.car = null;
   } else if (s.m === 'dry') {
-    const al = st.t, sd = st.si * 13 + 5, thr = 0.44 - 0.25 * kk + p.jit * 0.15;
+    const al = st.t, sd = st.si * 13 + 5, thr = 0.38 - 0.25 * kk + p.jit * 0.15;
     const mask = (i, jj) => { const a = al + i * st.dir[0] + jj * st.dir[1], c = i * px + jj * py; const v = vn(a * 0.012, c * 0.42, sd) * 0.75 + vn(a * 0.05, c * 1.3, sd + 1) * 0.25; return clamp((v - thr) * 8, 0, 1); };
     smearDab(st.brushes[0], buf, W, H, cx, cy, Math.min(1.5, kk * 1.5), Math.min(0.99, keep + 0.12), mask);
   }

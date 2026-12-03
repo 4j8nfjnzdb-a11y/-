@@ -236,6 +236,23 @@ const mad = (x, y) => { let s = 0, k = 0; for (let i = 0; i < x.length; i++) { i
   }, GRAB);
   test('筆: painted bit by bit equals painted afresh; faders repaint all; round-trips', pt.d === 0 && pt.dc > 0.002 && pt.dr <= 2 && pt.modesBack === 'blur,smear,mix,comb,chop,dry', JSON.stringify(pt));
 
+  // 筆 over the whole picture: a stroke across the sky changes it whatever layer is chosen; faders repaint; it round-trips
+  const wp = await page.evaluate((G) => {
+    const T = window.__tsugime, S = T.S, grab = eval(G);
+    S.sel = S.layers.length - 1; T.panels(); T.renderNow(); const a = grab(64);
+    T.ui.paintTo = 'all';
+    const f = (S.finish = T.E.newFx('paint')); const pts = []; for (let j = 0; j <= 40; j++) pts.push(0.05 + j / 40 * 0.9, 0.2);
+    f.strokes.push({ m: 'smear', r: 0.08, k: 0.85, pts }); f.__v++; T.renderNow(); const b = grab(64);
+    f.p.width = 2.5; T.renderNow(); const c = grab(64);
+    T.commit(); T.renderNow(); const c2 = grab(64); const txt = document.getElementById('stateText').value; T.load(JSON.parse(txt)); T.renderNow(); const d2 = grab(64);
+    const m = (x, y) => { let s = 0; for (let i = 0; i < x.length; i++) if (i % 4 !== 3) s += Math.abs(x[i] - y[i]); return s / (x.length * 0.75) / 255; };
+    let rt = 0; for (let i = 0; i < c2.length; i++) rt = Math.max(rt, Math.abs(c2[i] - d2[i]));
+    const back = !!(S.finish && S.finish.strokes.length === 1);
+    S.finish = null; T.commit(); T.renderNow();
+    return { stroke: m(a, b), fader: m(b, c), rt, back };
+  }, GRAB);
+  test('筆 on the whole picture: changes it, faders repaint, round-trips', wp.stroke > 0.005 && wp.fader > 0.003 && wp.rt <= 2 && wp.back, JSON.stringify(wp));
+
   // 範囲: cells outside the reading range stay as they were
   const rng = await page.evaluate((G) => {
     const T = window.__tsugime, E = T.E, S = T.S, keep = S.layers.slice(), L = keep[0], grab = eval(G);

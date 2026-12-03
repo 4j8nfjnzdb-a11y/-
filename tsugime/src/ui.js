@@ -7,8 +7,13 @@ const h = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e
 const { clamp } = E;
 
 const S = { doc: [1600, 1600], bg: '#000000', layers: [], sel: -1, board: { on: false, n: 1, x: 0.5, y: 0, t: [-2, -2, -2] } };
+/* 筆 over the whole picture: a 筆 that paints what is seen, after all the layers */
+S.finish = null;
+const finishFx = () => { if (!S.finish) { S.finish = E.newFx('paint'); Object.assign(S.finish.p, { amt: 1, len: 1, teeth: 0.4, jit: 0.25, width: 1 }); } return S.finish; };
+const finishOn = () => !!(S.finish && S.finish.on && S.finish.strokes.length);
+const shellOf = (fx) => ({ src: 0, crop: [0.5, 0.5, 1, 1], pos: [0.5, 0.5], rot: 0, scale: 1, op: 1, blend: 'source-over', vis: true, mask: { k: 'rect', th: 0.5, soft: 0.08, inv: false }, clips: [], fx: [fx] });
 const COARSE = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-const ui = { tool: 'move', mode: 'push', brush: { r: 0.06, k: 0.6 }, A: null, showA: false, aspect: '1:1', long: 1600, lastMs: 0, draftDiv: 2, glide: null };
+const ui = { tool: 'move', mode: 'push', brush: { r: 0.08, k: 0.85 }, A: null, showA: false, aspect: '1:1', long: 1600, lastMs: 0, draftDiv: 2, glide: null };
 const ASPECTS = [['1:1', 1, 1], ['4:5', 4, 5], ['3:4', 3, 4], ['2:3', 2, 3], ['3:2', 3, 2], ['4:3', 4, 3], ['16:9', 16, 9], ['photo', 0, 0]];
 
 const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage');
@@ -44,6 +49,19 @@ function draw() {
   const t0 = performance.now(), k = draft && !ghost ? 1 / ui.draftDiv : 1;
   const dw = Math.max(16, Math.round(W * k)), dh = Math.max(16, Math.round(H * k));
   const gc = GL.ok ? GL.canvas : null;
+  if (finishOn()) {
+    // paint over what is seen: the composite (cached while nothing under it changes), then the strokes
+    if (gc) gc.style.display = 'none';
+    const w = k < 1 ? dw : W, hh = k < 1 ? dh : H, comp = compositeBuffer(w, hh);
+    const out = E.runFx(S.finish, comp, w, hh, { doc: S.doc });
+    if (!fcv || fcv.width !== w || fcv.height !== hh) fcv = E.mk(w, hh);
+    const g = fcv.getContext('2d'), id = g.createImageData(w, hh), d = id.data;
+    for (let i = 0; i < out.length; i += 4) { const a = out[i + 3]; if (!a) continue; const q = 255 / a; d[i] = out[i] * q; d[i + 1] = out[i + 1] * q; d[i + 2] = out[i + 2] * q; d[i + 3] = a; }
+    g.putImageData(id, 0, 0);
+    ctx.fillStyle = S.bg; ctx.fillRect(0, 0, W, H); ctx.drawImage(fcv, 0, 0, W, H);
+    if (k === 1) { ui.lastMs = performance.now() - t0; ui.draftDiv = ui.lastMs > 140 ? 3 : 2; }
+    drawOverlay(); return;
+  }
   if (boardOn()) {
     // the board: layers come from their caches, the GPU does the rest, and
     // its canvas is shown as it is (copying it back to 2D would stall)
@@ -61,6 +79,26 @@ function draw() {
   // if a full drawing is slow, drafts get coarser
   if (k === 1) { ui.lastMs = performance.now() - t0; ui.draftDiv = ui.lastMs > 140 ? 3 : 2; }
   drawOverlay();
+}
+
+/* what is seen, as a premultiplied buffer, kept while no layer under it changes */
+let fcv = null, ccv = null;
+function compositeBuffer(w, hh) {
+  const parts = [w, hh, S.bg, ghost ? Math.random() : 0];
+  for (const L of S.layers) {
+    if (!L.vis || !E.sources[L.src]) continue;
+    parts.push(E.layerStages(L, S.doc, w, hh).__ver, L.blend, L.op);
+  }
+  if (boardOn()) parts.push(JSON.stringify(boardValues()), boardTargets().join());
+  const key = parts.join('|');
+  if (ui.comp && ui.comp.key === key) return ui.comp.buf;
+  if (!ccv || ccv.width !== w || ccv.height !== hh) ccv = E.mk(w, hh);
+  const g = ccv.getContext('2d');
+  if (boardOn()) { g.clearRect(0, 0, w, hh); g.drawImage(GL.composite(boardItems(w, hh, true), S.bg, w, hh), 0, 0, w, hh); }
+  else E.render(S, g, w, hh, ghost);
+  const buf = E.premul(g.getImageData(0, 0, w, hh).data);
+  ui.comp = { key, buf };
+  return buf;
 }
 
 /* ---------------- 連動盤 ---------------- */
@@ -234,8 +272,8 @@ const spec = (s) => ({ min: s[2], max: s[3], def: s[4], ...(s[5] || {}) });
 
 /* brush settings (not part of the picture's state) */
 $('brush').append(
-  fader('大きさ', { min: 0.01, max: 0.35, def: 0.06, log: 1 }, () => ui.brush.r, (v) => { ui.brush.r = v; }),
-  fader('強さ', { min: 0.05, max: 1, def: 0.6 }, () => ui.brush.k, (v) => { ui.brush.k = v; }),
+  fader('大きさ', { min: 0.01, max: 0.35, def: 0.08, log: 1 }, () => ui.brush.r, (v) => { ui.brush.r = v; }),
+  fader('強さ', { min: 0.05, max: 1, def: 0.85 }, () => ui.brush.k, (v) => { ui.brush.k = v; }),
 );
 
 /* ---------------- layers list ---------------- */
@@ -693,7 +731,10 @@ function setTool(t) {
   drawOverlay();
 }
 document.querySelectorAll('[data-tool]').forEach((b) => { b.onclick = () => setTool(b.dataset.tool); });
-ui.cutMode = 'straight'; ui.pmode = 'smear';
+ui.cutMode = 'straight'; ui.pmode = 'smear'; ui.paintTo = 'all';
+document.querySelectorAll('[data-pto]').forEach((b) => {
+  b.onclick = () => { ui.paintTo = b.dataset.pto; document.querySelectorAll('[data-pto]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); renderFullFx(); };
+});
 document.querySelectorAll('[data-pmode]').forEach((b) => {
   b.onclick = () => { ui.pmode = b.dataset.pmode; document.querySelectorAll('[data-pmode]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); };
 });
@@ -705,19 +746,20 @@ function renderFullFx() {
   box.innerHTML = '';
   if (!document.body.classList.contains('full')) return;
   const L = selL(); if (!L) return;
-  const ft = ui.tool === 'drag' ? 'drag' : 'paint', fx = [...L.fx].reverse().find((f) => f.t === ft);
+  const ft = ui.tool === 'drag' ? 'drag' : 'paint', toAll = ft === 'paint' && ui.paintTo === 'all';
+  const fx = toAll ? finishFx() : [...L.fx].reverse().find((f) => f.t === ft);
   // before the first stroke the faders hold the values the first 筆 will take,
   // so the bar never changes height under the finger
   const P = fx ? fx.p : ft === 'paint' ? ui.paintP : null;
   const mix = h('div', 'mixer');
   mix.append(
-    fader('大きさ', { min: 0.01, max: 0.35, def: 0.06, log: 1 }, () => ui.brush.r, (v) => { ui.brush.r = v; }, true),
-    fader('強さ', { min: 0.05, max: 1, def: 0.6 }, () => ui.brush.k, (v) => { ui.brush.k = v; }, true),
+    fader('大きさ', { min: 0.01, max: 0.35, def: 0.08, log: 1 }, () => ui.brush.r, (v) => { ui.brush.r = v; }, true),
+    fader('強さ', { min: 0.05, max: 1, def: 0.85 }, () => ui.brush.k, (v) => { ui.brush.k = v; }, true),
   );
   mix.appendChild(h('span', 'msep'));
   if (P) for (const q of E.FX[ft].params) mix.appendChild(fader(q[1], spec(q), () => P[q[0]], (v) => { P[q[0]] = v; }, true));
   const info = h('div', 'mixInfo');
-  info.appendChild(h('span', 'note', layerLabel(S.sel) + ' の' + E.FX[ft].name + '：' + (fx ? fx.strokes.length : 0) + ' 筆'));
+  info.appendChild(h('span', 'note', (toAll ? '絵全体' : layerLabel(S.sel)) + ' の' + E.FX[ft].name + '：' + (fx ? fx.strokes.length : 0) + ' 筆'));
   const back = h('button', 'btn small', '一筆戻す'); back.type = 'button'; back.disabled = !fx || !fx.strokes.length;
   back.onclick = () => { fx.strokes.pop(); fx.__reset = (fx.__reset || 0) + 1; fx.__v++; renderFullFx(); renderSel(); req(); commit(); };
   const und = h('button', 'btn small', '戻す'); und.type = 'button'; und.disabled = hist.length < 2; und.onclick = () => { undo(); renderFullFx(); };
@@ -838,9 +880,11 @@ cv.addEventListener('pointerdown', (e) => {
   const L = selL(); if (!L) return;
   if (ui.tool === 'move') { if (pts.size <= 2) startMove(); return; }
   if (pts.size > 1) return;
-  // drag / paint tool: add to the last 引きずり or 筆 of this layer, adding one if needed
+  // drag / paint tool: add to the last 引きずり or 筆 of this layer, adding one if needed;
+  // the brush paints the whole picture unless 選んだ層 is chosen
   const ft = ui.tool === 'paint' ? 'paint' : 'drag';
-  strokeFx = [...L.fx].reverse().find((f) => f.t === ft);
+  strokeFx = ft === 'paint' && ui.paintTo === 'all' ? finishFx() : [...L.fx].reverse().find((f) => f.t === ft);
+  if (strokeFx === S.finish && !S.finish.strokes.length) setTimeout(renderFullFx, 0);
   if (!strokeFx) { strokeFx = E.newFx(ft, E.sources.length); if (ft === 'paint') Object.assign(strokeFx.p, ui.paintP); L.fx.push(strokeFx); renderSel(); renderLayers(); renderFullFx(); msg(layerLabel(S.sel) + 'に' + E.FX[ft].name + 'を足しました。'); }
   const p = docPt(e), m = ft === 'paint' ? ui.pmode : ui.mode;
   stroke = { m, r: ui.brush.r, k: ui.brush.k, pts: [p.u, p.v] };
@@ -906,6 +950,7 @@ cv.addEventListener('pointerleave', () => { if (!stroke) $('ring').hidden = true
 const hist = [];
 function stateText() {
   const o = E.serialize(S); o.aspect = ui.aspect;
+  if (S.finish && S.finish.strokes.length) { E.quantize({ layers: [shellOf(S.finish)] }); o.finish = E.serialize({ doc: S.doc, bg: S.bg, layers: [shellOf(S.finish)] }).layers[0].fx[0]; }
   const B = S.board; o.board = { on: B.on ? 1 : 0, n: B.n, x: Math.round(B.x * 1000) / 1000, y: Math.round(B.y * 1000) / 1000, t: B.t };
   const L = o.layers; delete o.layers;
   return JSON.stringify(o).slice(0, -1) + ',"layers":[\n' + L.map((l) => JSON.stringify(l)).join(',\n') + ']}';
@@ -927,6 +972,8 @@ function load(o) {
     ? { on: !!b.on, n: num(b.n, 1, -99999, 99999) | 0, x: num(b.x, 0.5, 0, 1), y: num(b.y, 0, 0, 1), t: Array.isArray(b.t) && b.t.length === 3 ? b.t.map((v) => num(v, -2, -2, 999) | 0) : [-2, -2, -2] }
     : { on: false, n: 1, x: 0.5, y: 0, t: [-2, -2, -2] };
   ui.glide = null;
+  S.finish = null; ui.comp = null;
+  if (Array.isArray(o.finish)) { try { S.finish = E.deserialize({ tsugime: 1, layers: [{ src: 0, fx: [o.finish] }] }).layers[0].fx[0] || null; } catch (_) { S.finish = null; } }
   ui.long = Math.max(S.doc[0], S.doc[1]);
   $('aspect').value = ui.aspect; $('long').value = [1600, 2400, 3200].includes(ui.long) ? ui.long : 1600; $('bg').value = S.bg;
   fitPreview(); panels(); req();
@@ -970,8 +1017,17 @@ $('showA').onclick = () => {
 /* ---------------- full-size render, export, back to material ---------------- */
 function renderFull() {
   const [w, hh] = S.doc, c = E.mk(w, hh);
-  if (S.board.on && GL.ok) { c.getContext('2d').drawImage(GL.composite(boardItems(w, hh, false), S.bg, w, hh), 0, 0, w, hh); req(); }
-  else E.render(S, c.getContext('2d'), w, hh, null, false);
+  const g = c.getContext('2d');
+  if (S.board.on && GL.ok) { g.drawImage(GL.composite(boardItems(w, hh, false), S.bg, w, hh), 0, 0, w, hh); req(); }
+  else E.render(S, g, w, hh, null, false);
+  if (finishOn()) {
+    const keep = S.finish.__P;
+    const out = E.runFx(S.finish, E.premul(g.getImageData(0, 0, w, hh).data), w, hh, { doc: S.doc });
+    S.finish.__P = keep;
+    const id = g.createImageData(w, hh), d = id.data;
+    for (let i = 0; i < out.length; i += 4) { const a = out[i + 3]; if (!a) continue; const q = 255 / a; d[i] = out[i] * q; d[i + 1] = out[i + 1] * q; d[i + 2] = out[i + 2] * q; d[i + 3] = a; }
+    g.putImageData(id, 0, 0);
+  }
   return c;
 }
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));

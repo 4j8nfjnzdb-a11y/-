@@ -377,6 +377,7 @@ const RUN = { drag: fxDrag, refl: fxRefl, shift: fxShift, cuts: fxCuts, tone: fx
 
 /* ---------------- rendering with per-stage caches ---------------- */
 const caches = new WeakMap();
+let outSeq = 0; // every new layer picture gets a number no other picture had
 const r4 = (v) => Math.round(v * 1e4) / 1e4;
 function fxKey(fx) { return JSON.stringify([fx.t, fx.on, fx.p, fx.o || 0, fx.strokes ? [fx.__v, fx.__reset || 0] : 0, fx.reg && fx.reg.pts.length >= 6 ? fx.reg : 0]); }
 /* 領域: a polygon drawn on the picture limits a device to inside (or outside) it */
@@ -453,7 +454,7 @@ function layerStages(L, doc, W, H, keep = true) {
     const g = c.out.getContext('2d');
     if (last) { const id = g.createImageData(W, H); unpremul(last, id.data); g.putImageData(id, 0, 0); }
     else g.clearRect(0, 0, W, H);
-    c.outKey = key; c.out.__ver = (c.out.__ver || 0) + 1;
+    c.outKey = key; c.out.__ver = ++outSeq;
   }
   return c.out;
 }
@@ -589,5 +590,5 @@ function deserialize(o) {
   return { doc, bg, layers };
 }
 
-return { sources, addSource, FX, FX_ORDER, register, newFx, newLayer, BLENDS, MODES, render, layerStages, layerOut, dropCaches, serialize, deserialize, quantize, cropRect, fieldFor, clamp, mk };
+return { sources, addSource, FX, FX_ORDER, register, newFx, newLayer, BLENDS, MODES, render, layerStages, layerOut, runFx, premul, dropCaches, serialize, deserialize, quantize, cropRect, fieldFor, clamp, mk };
 })();
