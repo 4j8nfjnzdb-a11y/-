@@ -194,8 +194,8 @@ function step(F, m, cx, cy, ddx, ddy, R, k) {
     const w = (1 - d2) * (1 - d2) * k;
     let sx, sy;
     if (m === 'push') { sx = x - w * ddx; sy = y - w * ddy; }
-    else if (m === 'twl' || m === 'twr') { const a = (m === 'twl' ? -1 : 1) * 0.09 * w, c = Math.cos(a), s = Math.sin(a); sx = cx + c * rx - s * ry; sy = cy + s * rx + c * ry; }
-    else { const f = 1 + (m === 'pin' ? 0.05 : -0.05) * w; sx = cx + rx * f; sy = cy + ry * f; }
+    else if (m === 'twl' || m === 'twr') { const a = (m === 'twl' ? -1 : 1) * 0.16 * w, c = Math.cos(a), s = Math.sin(a); sx = cx + c * rx - s * ry; sy = cy + s * rx + c * ry; }
+    else { const f = 1 + (m === 'pin' ? 0.085 : -0.085) * w; sx = cx + rx * f; sy = cy + ry * f; }
     sampleField(F, sx, sy, _f);
     const j = (y - y0) * bw + (x - x0);
     nx[j] = (sx - x) / GRID + _f[0]; ny[j] = (sy - y) / GRID + _f[1]; touched[j] = 1;

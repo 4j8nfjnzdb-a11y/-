@@ -87,12 +87,14 @@ const mad = (x, y) => { let s = 0, k = 0; for (let i = 0; i < x.length; i++) { i
   await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.6);
   await page.mouse.down(); await page.waitForTimeout(400); await page.mouse.up();
   await page.waitForTimeout(100);
-  const dr = await page.evaluate(() => { const L = window.__tsugime.S.layers[2], f = L.fx.find((x) => x.t === 'drag'); return f ? f.strokes.map((s) => [s.m, s.pts.length]) : null; });
-  test('drag tool adds 引きずり and records strokes', dr && dr.length === 2 && dr[0][0] === 'push' && dr[1][0] === 'twl' && dr[1][1] >= 10, JSON.stringify(dr));
-  const onoff = await page.evaluate((G) => { const T = window.__tsugime, grab = eval(G), f = T.S.layers[2].fx.find((x) => x.t === 'drag');
+  // 引きずる acts on the whole picture by default
+  const dr = await page.evaluate(() => { const f = window.__tsugime.S.finishDrag; return f ? f.strokes.map((s) => [s.m, s.pts.length]) : null; });
+  test('drag tool records strokes on the whole picture', dr && dr.length === 2 && dr[0][0] === 'push' && dr[1][0] === 'twl' && dr[1][1] >= 10, JSON.stringify(dr));
+  const onoff = await page.evaluate((G) => { const T = window.__tsugime, grab = eval(G), f = T.S.finishDrag;
     T.renderNow(); const a = grab(128); f.on = false; T.renderNow(); const b = grab(128); f.on = true; T.renderNow();
     let s = 0, n = 0; for (let i = 0; i < a.length; i++) { if (i % 4 === 3) continue; s += Math.abs(a[i] - b[i]); n++; }
     const F = T.E.fieldFor(f, T.S.doc); let mx = 0; for (let i = 0; i < F.dx.length; i++) mx = Math.max(mx, Math.hypot(F.dx[i], F.dy[i]));
+    T.S.finishDrag = null; T.commit(); T.renderNow();
     return [s / n / 255, mx]; }, GRAB);
   test('strokes move the picture', onoff[0] > 0.0003 && onoff[1] > 0.02, 'mad on/off ' + onoff[0].toFixed(4) + ', max displacement ' + onoff[1].toFixed(3));
 

@@ -61,17 +61,45 @@ function turnCarried(b, ang, settle) {
   }
   b.car = out;
 }
-function blurDab(buf, W, H, cx, cy, R, k) {
-  const Rc = Math.ceil(R), R2 = R * R, o = Math.max(1, Math.round(R * 0.22));
+/* 混ぜる: the colours under the finger are pulled toward their own mean and
+   turned about the centre, so neighbouring colours marble into each other */
+function mixDab(buf, W, H, cx, cy, R, k, turn) {
+  const Rc = Math.ceil(R), R2 = R * R, n = 2 * Rc + 1, patch = new Float32Array(n * n * 4), m = [0, 0, 0, 0];
+  let ws = 0;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = clamp(cx + i - Rc, 0, W - 1), y = clamp(cy + j - Rc, 0, H - 1), p = (y * W + x) * 4, q = (j * n + i) * 4;
+    for (let c = 0; c < 4; c++) patch[q + c] = buf[p + c];
+    const d2 = ((i - Rc) ** 2 + (j - Rc) ** 2) / R2;
+    if (d2 < 1) { const w = (1 - d2) * (1 - d2); ws += w; for (let c = 0; c < 4; c++) m[c] += buf[p + c] * w; }
+  }
+  for (let c = 0; c < 4; c++) m[c] /= ws || 1;
   for (let j = -Rc; j <= Rc; j++) {
     const y = cy + j; if (y < 0 || y >= H) continue;
     for (let i = -Rc; i <= Rc; i++) {
       const x = cx + i; if (x < 0 || x >= W) continue;
       const d2 = (i * i + j * j) / R2; if (d2 >= 1) continue;
-      const w = Math.min(1, (1 - d2) * (1 - d2) * k), p = (y * W + x) * 4;
-      const xa = Math.max(0, x - o), xb = Math.min(W - 1, x + o), ya = Math.max(0, y - o), yb = Math.min(H - 1, y + o);
-      const P = [p, (y * W + xa) * 4, (y * W + xb) * 4, (ya * W + x) * 4, (yb * W + x) * 4, (ya * W + xa) * 4, (ya * W + xb) * 4, (yb * W + xa) * 4, (yb * W + xb) * 4];
-      for (let c = 0; c < 4; c++) { let s = 0; for (const t of P) s += buf[t + c]; buf[p + c] += (s / 9 - buf[p + c]) * w; }
+      const w = (1 - d2) * (1 - d2), a = turn * w, ca = Math.cos(a), sa = Math.sin(a);
+      const sx = clamp(ca * i + sa * j + Rc, 0, n - 1.001), sy = clamp(-sa * i + ca * j + Rc, 0, n - 1.001);
+      const x0 = sx | 0, y0 = sy | 0, fx = sx - x0, fy = sy - y0, q00 = (y0 * n + x0) * 4, q10 = q00 + 4, q01 = q00 + n * 4, q11 = q01 + 4;
+      const p = (y * W + x) * 4, bl = Math.min(1, w * k * 0.45);
+      for (let c = 0; c < 4; c++) {
+        const v = (patch[q00 + c] * (1 - fx) + patch[q10 + c] * fx) * (1 - fy) + (patch[q01 + c] * (1 - fx) + patch[q11 + c] * fx) * fy;
+        buf[p + c] = v + (m[c] - v) * bl;
+      }
+    }
+  }
+}
+function blurDab(buf, W, H, cx, cy, R, k) {
+  const Rc = Math.ceil(R), R2 = R * R, o = Math.max(1, Math.round(R * 0.16)), o2 = o * 2;
+  for (let j = -Rc; j <= Rc; j++) {
+    const y = cy + j; if (y < 0 || y >= H) continue;
+    for (let i = -Rc; i <= Rc; i++) {
+      const x = cx + i; if (x < 0 || x >= W) continue;
+      const d2 = (i * i + j * j) / R2; if (d2 >= 1) continue;
+      const w = Math.min(1, (1 - d2) * (1 - d2) * k * 1.2), p = (y * W + x) * 4;
+      const at = (dx, dy) => (Math.min(H - 1, Math.max(0, y + dy)) * W + Math.min(W - 1, Math.max(0, x + dx))) * 4;
+      const P = [p, at(-o, 0), at(o, 0), at(0, -o), at(0, o), at(-o, -o), at(o, -o), at(-o, o), at(o, o), at(-o2, 0), at(o2, 0), at(0, -o2), at(0, o2), at(-o2, -o2), at(o2, -o2), at(-o2, o2), at(o2, o2)];
+      for (let c = 0; c < 4; c++) { let s = 0; for (const t of P) s += buf[t + c]; buf[p + c] += (s / 17 - buf[p + c]) * w; }
     }
   }
 }
@@ -91,29 +119,30 @@ function startStroke(s, p, Lb, si) {
 function dab(st, buf, W, H, x, y, p) {
   const s = st.s, R = st.R, k = Math.min(1.5, s.k * p.amt * 1.2), keep = clamp(0.64 + 0.18 * p.len, 0, 0.985);
   // 乱れ: the path wanders and the pressure wavers
-  const j1 = (vn(st.t * 0.05, 0.5, st.si) - 0.5) * 2, j2 = vn(st.t * 0.11, 3.5, st.si);
+  const j1 = (vn(st.t / Math.max(4, R * 0.9), 0.5, st.si) - 0.5) * 2, j2 = vn(st.t / Math.max(3, R * 0.4), 3.5, st.si);
   const px = -st.dir[1], py = st.dir[0];
-  x += px * j1 * R * 0.6 * p.jit; y += py * j1 * R * 0.6 * p.jit;
-  const kk = k * (1 - p.jit * 0.6 * j2);
+  x += px * j1 * R * 1.3 * p.jit; y += py * j1 * R * 1.3 * p.jit;
+  const kk = k * (1 - p.jit * 0.75 * j2);
   const cx = Math.round(x), cy = Math.round(y);
   if (s.m === 'blur') blurDab(buf, W, H, cx, cy, R, kk);
-  else if (s.m === 'smear') smearDab(st.brushes[0], buf, W, H, cx, cy, kk, keep);
-  else if (s.m === 'mix') { const b = st.brushes[0]; smearDab(b, buf, W, H, cx, cy, kk, keep * 0.92); turnCarried(b, 0.22 * kk * (st.si % 2 ? 1 : -1), 0.03); }
+  else if (s.m === 'smear') smearDab(st.brushes[0], buf, W, H, cx, cy, kk * 0.55, keep);
+  else if (s.m === 'mix') { mixDab(buf, W, H, cx, cy, R, kk, (st.si % 2 ? 1 : -1) * 0.5 * kk * (0.6 + 0.4 * p.len)); smearDab(st.brushes[0], buf, W, H, cx, cy, kk * 0.25, keep * 0.9); }
   else if (s.m === 'comb') {
     for (const b of st.brushes) {
       if (b.skip) continue;
-      const w = (b.wob - 0.5) * p.jit * R * 0.25 * Math.sin(st.t * 0.07 + b.wob * 6);
+      const w = (b.wob - 0.5) * p.jit * R * 0.6 * Math.sin(st.t / Math.max(3, R * 0.5) + b.wob * 6);
       smearDab(b, buf, W, H, Math.round(x + px * (b.off + w)), Math.round(y + py * (b.off + w)), Math.min(1.5, kk * 1.5), Math.min(0.99, 0.88 + 0.05 * p.len));
     }
   } else if (s.m === 'chop') {
     // catch and release: a dash, then a gap, at a steady beat (櫛の目 sets it)
     const period = R * (0.8 + (1 - p.teeth) * 3), ph = (st.t % period) / period, b = st.brushes[0];
-    if (ph < 0.55 - p.jit * 0.25 * j2) smearDab(b, buf, W, H, cx, cy, Math.min(1.4, kk * 1.3), keep);
+    if (ph < 0.55 - p.jit * 0.3 * j2) smearDab(b, buf, W, H, cx, cy, Math.min(1.4, kk * 0.9), keep);
     else b.car = null;
   } else if (s.m === 'dry') {
-    const al = st.t, sd = st.si * 13 + 5, thr = 0.38 - 0.25 * kk + p.jit * 0.15;
-    const mask = (i, jj) => { const a = al + i * st.dir[0] + jj * st.dir[1], c = i * px + jj * py; const v = vn(a * 0.012, c * 0.42, sd) * 0.75 + vn(a * 0.05, c * 1.3, sd + 1) * 0.25; return clamp((v - thr) * 8, 0, 1); };
-    smearDab(st.brushes[0], buf, W, H, cx, cy, Math.min(1.5, kk * 1.5), Math.min(0.99, keep + 0.12), mask);
+    // about half the bristles touch: long fibres along the stroke, gaps between
+    const al = st.t, sd = st.si * 13 + 5, thr = 0.56 - 0.14 * Math.min(1, kk) + p.jit * 0.1;
+    const mask = (i, jj) => { const a = al + i * st.dir[0] + jj * st.dir[1], c = i * px + jj * py; const v = vn(a * 0.01, c * 0.5, sd) * 0.7 + vn(a * 0.04, c * 1.6, sd + 1) * 0.3; return clamp((v - thr) * 14, 0, 1); };
+    smearDab(st.brushes[0], buf, W, H, cx, cy, Math.min(1.5, kk * 1.1), Math.min(0.99, keep + 0.08), mask);
   }
 }
 /* paint the points from index i of stroke s, dabs every R/5 along the way */

@@ -8,9 +8,22 @@ const { clamp } = E;
 
 const S = { doc: [1600, 1600], bg: '#000000', layers: [], sel: -1, board: { on: false, n: 1, x: 0.5, y: 0, t: [-2, -2, -2] } };
 /* 筆 over the whole picture: a 筆 that paints what is seen, after all the layers */
-S.finish = null;
+S.finish = null; S.finishDrag = null; // 引きずり over the whole picture comes first, then 筆
 const finishFx = () => { if (!S.finish) { S.finish = E.newFx('paint'); Object.assign(S.finish.p, { amt: 1, len: 1, teeth: 0.4, jit: 0.25, width: 1 }); } return S.finish; };
-const finishOn = () => !!(S.finish && S.finish.on && S.finish.strokes.length);
+const finishDragFx = () => { if (!S.finishDrag) S.finishDrag = E.newFx('drag'); return S.finishDrag; };
+const has = (f) => !!(f && f.on && f.strokes.length);
+const finishOn = () => has(S.finish) || has(S.finishDrag);
+/* the whole picture with the finishing 引きずり and 筆 on it */
+function finished(w, hh) {
+  let buf = compositeBuffer(w, hh);
+  if (has(S.finishDrag)) {
+    const D = S.finishDrag, key = ui.comp.key + '|' + JSON.stringify([D.p, D.__v, D.__reset || 0]);
+    if (!ui.dragC || ui.dragC.key !== key) ui.dragC = { key, buf: E.runFx(D, buf, w, hh, { doc: S.doc }) };
+    buf = ui.dragC.buf;
+  }
+  if (has(S.finish)) buf = E.runFx(S.finish, buf, w, hh, { doc: S.doc });
+  return buf;
+}
 const shellOf = (fx) => ({ src: 0, crop: [0.5, 0.5, 1, 1], pos: [0.5, 0.5], rot: 0, scale: 1, op: 1, blend: 'source-over', vis: true, mask: { k: 'rect', th: 0.5, soft: 0.08, inv: false }, clips: [], fx: [fx] });
 const COARSE = window.matchMedia && matchMedia('(pointer: coarse)').matches;
 const ui = { tool: 'move', mode: 'push', brush: { r: 0.08, k: 0.85 }, A: null, showA: false, aspect: '1:1', long: 1600, lastMs: 0, draftDiv: 2, glide: null };
@@ -52,8 +65,7 @@ function draw() {
   if (finishOn()) {
     // paint over what is seen: the composite (cached while nothing under it changes), then the strokes
     if (gc) gc.style.display = 'none';
-    const w = k < 1 ? dw : W, hh = k < 1 ? dh : H, comp = compositeBuffer(w, hh);
-    const out = E.runFx(S.finish, comp, w, hh, { doc: S.doc });
+    const w = k < 1 ? dw : W, hh = k < 1 ? dh : H, out = finished(w, hh);
     if (!fcv || fcv.width !== w || fcv.height !== hh) fcv = E.mk(w, hh);
     const g = fcv.getContext('2d'), id = g.createImageData(w, hh), d = id.data;
     for (let i = 0; i < out.length; i += 4) { const a = out[i + 3]; if (!a) continue; const q = 255 / a; d[i] = out[i] * q; d[i + 1] = out[i + 1] * q; d[i + 2] = out[i + 2] * q; d[i + 3] = a; }
@@ -721,6 +733,7 @@ function setTool(t) {
   $('modes').hidden = t !== 'drag';
   $('brush').hidden = t !== 'drag' && t !== 'paint';
   $('paintModes').hidden = t !== 'paint';
+  $('paintTo').hidden = t !== 'paint' && t !== 'drag';
   $('cutModes').hidden = t !== 'scissors';
   ui.cutLine = null;
   $('regionBar').hidden = t !== 'region';
@@ -746,8 +759,8 @@ function renderFullFx() {
   box.innerHTML = '';
   if (!document.body.classList.contains('full')) return;
   const L = selL(); if (!L) return;
-  const ft = ui.tool === 'drag' ? 'drag' : 'paint', toAll = ft === 'paint' && ui.paintTo === 'all';
-  const fx = toAll ? finishFx() : [...L.fx].reverse().find((f) => f.t === ft);
+  const ft = ui.tool === 'drag' ? 'drag' : 'paint', toAll = ui.paintTo === 'all';
+  const fx = toAll ? (ft === 'paint' ? finishFx() : finishDragFx()) : [...L.fx].reverse().find((f) => f.t === ft);
   // before the first stroke the faders hold the values the first 筆 will take,
   // so the bar never changes height under the finger
   const P = fx ? fx.p : ft === 'paint' ? ui.paintP : null;
@@ -883,8 +896,8 @@ cv.addEventListener('pointerdown', (e) => {
   // drag / paint tool: add to the last 引きずり or 筆 of this layer, adding one if needed;
   // the brush paints the whole picture unless 選んだ層 is chosen
   const ft = ui.tool === 'paint' ? 'paint' : 'drag';
-  strokeFx = ft === 'paint' && ui.paintTo === 'all' ? finishFx() : [...L.fx].reverse().find((f) => f.t === ft);
-  if (strokeFx === S.finish && !S.finish.strokes.length) setTimeout(renderFullFx, 0);
+  strokeFx = ui.paintTo === 'all' ? (ft === 'paint' ? finishFx() : finishDragFx()) : [...L.fx].reverse().find((f) => f.t === ft);
+  if ((strokeFx === S.finish || strokeFx === S.finishDrag) && !strokeFx.strokes.length) setTimeout(renderFullFx, 0);
   if (!strokeFx) { strokeFx = E.newFx(ft, E.sources.length); if (ft === 'paint') Object.assign(strokeFx.p, ui.paintP); L.fx.push(strokeFx); renderSel(); renderLayers(); renderFullFx(); msg(layerLabel(S.sel) + 'に' + E.FX[ft].name + 'を足しました。'); }
   const p = docPt(e), m = ft === 'paint' ? ui.pmode : ui.mode;
   stroke = { m, r: ui.brush.r, k: ui.brush.k, pts: [p.u, p.v] };
@@ -950,7 +963,7 @@ cv.addEventListener('pointerleave', () => { if (!stroke) $('ring').hidden = true
 const hist = [];
 function stateText() {
   const o = E.serialize(S); o.aspect = ui.aspect;
-  if (S.finish && S.finish.strokes.length) { E.quantize({ layers: [shellOf(S.finish)] }); o.finish = E.serialize({ doc: S.doc, bg: S.bg, layers: [shellOf(S.finish)] }).layers[0].fx[0]; }
+  for (const [k, f] of [['finish', S.finish], ['finishDrag', S.finishDrag]]) if (f && f.strokes.length) { E.quantize({ layers: [shellOf(f)] }); o[k] = E.serialize({ doc: S.doc, bg: S.bg, layers: [shellOf(f)] }).layers[0].fx[0]; }
   const B = S.board; o.board = { on: B.on ? 1 : 0, n: B.n, x: Math.round(B.x * 1000) / 1000, y: Math.round(B.y * 1000) / 1000, t: B.t };
   const L = o.layers; delete o.layers;
   return JSON.stringify(o).slice(0, -1) + ',"layers":[\n' + L.map((l) => JSON.stringify(l)).join(',\n') + ']}';
@@ -972,8 +985,8 @@ function load(o) {
     ? { on: !!b.on, n: num(b.n, 1, -99999, 99999) | 0, x: num(b.x, 0.5, 0, 1), y: num(b.y, 0, 0, 1), t: Array.isArray(b.t) && b.t.length === 3 ? b.t.map((v) => num(v, -2, -2, 999) | 0) : [-2, -2, -2] }
     : { on: false, n: 1, x: 0.5, y: 0, t: [-2, -2, -2] };
   ui.glide = null;
-  S.finish = null; ui.comp = null;
-  if (Array.isArray(o.finish)) { try { S.finish = E.deserialize({ tsugime: 1, layers: [{ src: 0, fx: [o.finish] }] }).layers[0].fx[0] || null; } catch (_) { S.finish = null; } }
+  S.finish = null; S.finishDrag = null; ui.comp = null; ui.dragC = null;
+  for (const k of ['finish', 'finishDrag']) if (Array.isArray(o[k])) { try { S[k] = E.deserialize({ tsugime: 1, layers: [{ src: 0, fx: [o[k]] }] }).layers[0].fx[0] || null; } catch (_) { S[k] = null; } }
   ui.long = Math.max(S.doc[0], S.doc[1]);
   $('aspect').value = ui.aspect; $('long').value = [1600, 2400, 3200].includes(ui.long) ? ui.long : 1600; $('bg').value = S.bg;
   fitPreview(); panels(); req();
@@ -1021,9 +1034,10 @@ function renderFull() {
   if (S.board.on && GL.ok) { g.drawImage(GL.composite(boardItems(w, hh, false), S.bg, w, hh), 0, 0, w, hh); req(); }
   else E.render(S, g, w, hh, null, false);
   if (finishOn()) {
-    const keep = S.finish.__P;
-    const out = E.runFx(S.finish, E.premul(g.getImageData(0, 0, w, hh).data), w, hh, { doc: S.doc });
-    S.finish.__P = keep;
+    const keep = S.finish && S.finish.__P;
+    let out = E.premul(g.getImageData(0, 0, w, hh).data);
+    if (has(S.finishDrag)) out = E.runFx(S.finishDrag, out, w, hh, { doc: S.doc });
+    if (has(S.finish)) { out = E.runFx(S.finish, out, w, hh, { doc: S.doc }); S.finish.__P = keep; }
     const id = g.createImageData(w, hh), d = id.data;
     for (let i = 0; i < out.length; i += 4) { const a = out[i + 3]; if (!a) continue; const q = 255 / a; d[i] = out[i] * q; d[i + 1] = out[i + 1] * q; d[i + 2] = out[i + 2] * q; d[i + 3] = a; }
     g.putImageData(id, 0, 0);

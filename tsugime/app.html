@@ -241,7 +241,9 @@ body.full .trk.vtrk{height:100px}
           <button type="button" data-pmode="comb" aria-pressed="false">櫛</button>
           <button type="button" data-pmode="chop" aria-pressed="false">刻む</button>
           <button type="button" data-pmode="dry" aria-pressed="false">かすれ</button>
-          <span class="segLb">塗る先</span>
+        </div>
+        <div class="seg" id="paintTo" role="group" aria-label="効かせる先" hidden>
+          <span class="segLb">効かせる先</span>
           <button type="button" data-pto="all" aria-pressed="true">絵全体</button>
           <button type="button" data-pto="layer" aria-pressed="false">選んだ層</button>
         </div>
@@ -531,8 +533,8 @@ function step(F, m, cx, cy, ddx, ddy, R, k) {
     const w = (1 - d2) * (1 - d2) * k;
     let sx, sy;
     if (m === 'push') { sx = x - w * ddx; sy = y - w * ddy; }
-    else if (m === 'twl' || m === 'twr') { const a = (m === 'twl' ? -1 : 1) * 0.09 * w, c = Math.cos(a), s = Math.sin(a); sx = cx + c * rx - s * ry; sy = cy + s * rx + c * ry; }
-    else { const f = 1 + (m === 'pin' ? 0.05 : -0.05) * w; sx = cx + rx * f; sy = cy + ry * f; }
+    else if (m === 'twl' || m === 'twr') { const a = (m === 'twl' ? -1 : 1) * 0.16 * w, c = Math.cos(a), s = Math.sin(a); sx = cx + c * rx - s * ry; sy = cy + s * rx + c * ry; }
+    else { const f = 1 + (m === 'pin' ? 0.085 : -0.085) * w; sx = cx + rx * f; sy = cy + ry * f; }
     sampleField(F, sx, sy, _f);
     const j = (y - y0) * bw + (x - x0);
     nx[j] = (sx - x) / GRID + _f[0]; ny[j] = (sy - y) / GRID + _f[1]; touched[j] = 1;
@@ -1770,17 +1772,45 @@ function turnCarried(b, ang, settle) {
   }
   b.car = out;
 }
-function blurDab(buf, W, H, cx, cy, R, k) {
-  const Rc = Math.ceil(R), R2 = R * R, o = Math.max(1, Math.round(R * 0.22));
+/* 混ぜる: the colours under the finger are pulled toward their own mean and
+   turned about the centre, so neighbouring colours marble into each other */
+function mixDab(buf, W, H, cx, cy, R, k, turn) {
+  const Rc = Math.ceil(R), R2 = R * R, n = 2 * Rc + 1, patch = new Float32Array(n * n * 4), m = [0, 0, 0, 0];
+  let ws = 0;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = clamp(cx + i - Rc, 0, W - 1), y = clamp(cy + j - Rc, 0, H - 1), p = (y * W + x) * 4, q = (j * n + i) * 4;
+    for (let c = 0; c < 4; c++) patch[q + c] = buf[p + c];
+    const d2 = ((i - Rc) ** 2 + (j - Rc) ** 2) / R2;
+    if (d2 < 1) { const w = (1 - d2) * (1 - d2); ws += w; for (let c = 0; c < 4; c++) m[c] += buf[p + c] * w; }
+  }
+  for (let c = 0; c < 4; c++) m[c] /= ws || 1;
   for (let j = -Rc; j <= Rc; j++) {
     const y = cy + j; if (y < 0 || y >= H) continue;
     for (let i = -Rc; i <= Rc; i++) {
       const x = cx + i; if (x < 0 || x >= W) continue;
       const d2 = (i * i + j * j) / R2; if (d2 >= 1) continue;
-      const w = Math.min(1, (1 - d2) * (1 - d2) * k), p = (y * W + x) * 4;
-      const xa = Math.max(0, x - o), xb = Math.min(W - 1, x + o), ya = Math.max(0, y - o), yb = Math.min(H - 1, y + o);
-      const P = [p, (y * W + xa) * 4, (y * W + xb) * 4, (ya * W + x) * 4, (yb * W + x) * 4, (ya * W + xa) * 4, (ya * W + xb) * 4, (yb * W + xa) * 4, (yb * W + xb) * 4];
-      for (let c = 0; c < 4; c++) { let s = 0; for (const t of P) s += buf[t + c]; buf[p + c] += (s / 9 - buf[p + c]) * w; }
+      const w = (1 - d2) * (1 - d2), a = turn * w, ca = Math.cos(a), sa = Math.sin(a);
+      const sx = clamp(ca * i + sa * j + Rc, 0, n - 1.001), sy = clamp(-sa * i + ca * j + Rc, 0, n - 1.001);
+      const x0 = sx | 0, y0 = sy | 0, fx = sx - x0, fy = sy - y0, q00 = (y0 * n + x0) * 4, q10 = q00 + 4, q01 = q00 + n * 4, q11 = q01 + 4;
+      const p = (y * W + x) * 4, bl = Math.min(1, w * k * 0.45);
+      for (let c = 0; c < 4; c++) {
+        const v = (patch[q00 + c] * (1 - fx) + patch[q10 + c] * fx) * (1 - fy) + (patch[q01 + c] * (1 - fx) + patch[q11 + c] * fx) * fy;
+        buf[p + c] = v + (m[c] - v) * bl;
+      }
+    }
+  }
+}
+function blurDab(buf, W, H, cx, cy, R, k) {
+  const Rc = Math.ceil(R), R2 = R * R, o = Math.max(1, Math.round(R * 0.16)), o2 = o * 2;
+  for (let j = -Rc; j <= Rc; j++) {
+    const y = cy + j; if (y < 0 || y >= H) continue;
+    for (let i = -Rc; i <= Rc; i++) {
+      const x = cx + i; if (x < 0 || x >= W) continue;
+      const d2 = (i * i + j * j) / R2; if (d2 >= 1) continue;
+      const w = Math.min(1, (1 - d2) * (1 - d2) * k * 1.2), p = (y * W + x) * 4;
+      const at = (dx, dy) => (Math.min(H - 1, Math.max(0, y + dy)) * W + Math.min(W - 1, Math.max(0, x + dx))) * 4;
+      const P = [p, at(-o, 0), at(o, 0), at(0, -o), at(0, o), at(-o, -o), at(o, -o), at(-o, o), at(o, o), at(-o2, 0), at(o2, 0), at(0, -o2), at(0, o2), at(-o2, -o2), at(o2, -o2), at(-o2, o2), at(o2, o2)];
+      for (let c = 0; c < 4; c++) { let s = 0; for (const t of P) s += buf[t + c]; buf[p + c] += (s / 17 - buf[p + c]) * w; }
     }
   }
 }
@@ -1800,29 +1830,30 @@ function startStroke(s, p, Lb, si) {
 function dab(st, buf, W, H, x, y, p) {
   const s = st.s, R = st.R, k = Math.min(1.5, s.k * p.amt * 1.2), keep = clamp(0.64 + 0.18 * p.len, 0, 0.985);
   // 乱れ: the path wanders and the pressure wavers
-  const j1 = (vn(st.t * 0.05, 0.5, st.si) - 0.5) * 2, j2 = vn(st.t * 0.11, 3.5, st.si);
+  const j1 = (vn(st.t / Math.max(4, R * 0.9), 0.5, st.si) - 0.5) * 2, j2 = vn(st.t / Math.max(3, R * 0.4), 3.5, st.si);
   const px = -st.dir[1], py = st.dir[0];
-  x += px * j1 * R * 0.6 * p.jit; y += py * j1 * R * 0.6 * p.jit;
-  const kk = k * (1 - p.jit * 0.6 * j2);
+  x += px * j1 * R * 1.3 * p.jit; y += py * j1 * R * 1.3 * p.jit;
+  const kk = k * (1 - p.jit * 0.75 * j2);
   const cx = Math.round(x), cy = Math.round(y);
   if (s.m === 'blur') blurDab(buf, W, H, cx, cy, R, kk);
-  else if (s.m === 'smear') smearDab(st.brushes[0], buf, W, H, cx, cy, kk, keep);
-  else if (s.m === 'mix') { const b = st.brushes[0]; smearDab(b, buf, W, H, cx, cy, kk, keep * 0.92); turnCarried(b, 0.22 * kk * (st.si % 2 ? 1 : -1), 0.03); }
+  else if (s.m === 'smear') smearDab(st.brushes[0], buf, W, H, cx, cy, kk * 0.55, keep);
+  else if (s.m === 'mix') { mixDab(buf, W, H, cx, cy, R, kk, (st.si % 2 ? 1 : -1) * 0.5 * kk * (0.6 + 0.4 * p.len)); smearDab(st.brushes[0], buf, W, H, cx, cy, kk * 0.25, keep * 0.9); }
   else if (s.m === 'comb') {
     for (const b of st.brushes) {
       if (b.skip) continue;
-      const w = (b.wob - 0.5) * p.jit * R * 0.25 * Math.sin(st.t * 0.07 + b.wob * 6);
+      const w = (b.wob - 0.5) * p.jit * R * 0.6 * Math.sin(st.t / Math.max(3, R * 0.5) + b.wob * 6);
       smearDab(b, buf, W, H, Math.round(x + px * (b.off + w)), Math.round(y + py * (b.off + w)), Math.min(1.5, kk * 1.5), Math.min(0.99, 0.88 + 0.05 * p.len));
     }
   } else if (s.m === 'chop') {
     // catch and release: a dash, then a gap, at a steady beat (櫛の目 sets it)
     const period = R * (0.8 + (1 - p.teeth) * 3), ph = (st.t % period) / period, b = st.brushes[0];
-    if (ph < 0.55 - p.jit * 0.25 * j2) smearDab(b, buf, W, H, cx, cy, Math.min(1.4, kk * 1.3), keep);
+    if (ph < 0.55 - p.jit * 0.3 * j2) smearDab(b, buf, W, H, cx, cy, Math.min(1.4, kk * 0.9), keep);
     else b.car = null;
   } else if (s.m === 'dry') {
-    const al = st.t, sd = st.si * 13 + 5, thr = 0.38 - 0.25 * kk + p.jit * 0.15;
-    const mask = (i, jj) => { const a = al + i * st.dir[0] + jj * st.dir[1], c = i * px + jj * py; const v = vn(a * 0.012, c * 0.42, sd) * 0.75 + vn(a * 0.05, c * 1.3, sd + 1) * 0.25; return clamp((v - thr) * 8, 0, 1); };
-    smearDab(st.brushes[0], buf, W, H, cx, cy, Math.min(1.5, kk * 1.5), Math.min(0.99, keep + 0.12), mask);
+    // about half the bristles touch: long fibres along the stroke, gaps between
+    const al = st.t, sd = st.si * 13 + 5, thr = 0.56 - 0.14 * Math.min(1, kk) + p.jit * 0.1;
+    const mask = (i, jj) => { const a = al + i * st.dir[0] + jj * st.dir[1], c = i * px + jj * py; const v = vn(a * 0.01, c * 0.5, sd) * 0.7 + vn(a * 0.04, c * 1.6, sd + 1) * 0.3; return clamp((v - thr) * 14, 0, 1); };
+    smearDab(st.brushes[0], buf, W, H, cx, cy, Math.min(1.5, kk * 1.1), Math.min(0.99, keep + 0.08), mask);
   }
 }
 /* paint the points from index i of stroke s, dabs every R/5 along the way */
@@ -2102,9 +2133,22 @@ const { clamp } = E;
 
 const S = { doc: [1600, 1600], bg: '#000000', layers: [], sel: -1, board: { on: false, n: 1, x: 0.5, y: 0, t: [-2, -2, -2] } };
 /* 筆 over the whole picture: a 筆 that paints what is seen, after all the layers */
-S.finish = null;
+S.finish = null; S.finishDrag = null; // 引きずり over the whole picture comes first, then 筆
 const finishFx = () => { if (!S.finish) { S.finish = E.newFx('paint'); Object.assign(S.finish.p, { amt: 1, len: 1, teeth: 0.4, jit: 0.25, width: 1 }); } return S.finish; };
-const finishOn = () => !!(S.finish && S.finish.on && S.finish.strokes.length);
+const finishDragFx = () => { if (!S.finishDrag) S.finishDrag = E.newFx('drag'); return S.finishDrag; };
+const has = (f) => !!(f && f.on && f.strokes.length);
+const finishOn = () => has(S.finish) || has(S.finishDrag);
+/* the whole picture with the finishing 引きずり and 筆 on it */
+function finished(w, hh) {
+  let buf = compositeBuffer(w, hh);
+  if (has(S.finishDrag)) {
+    const D = S.finishDrag, key = ui.comp.key + '|' + JSON.stringify([D.p, D.__v, D.__reset || 0]);
+    if (!ui.dragC || ui.dragC.key !== key) ui.dragC = { key, buf: E.runFx(D, buf, w, hh, { doc: S.doc }) };
+    buf = ui.dragC.buf;
+  }
+  if (has(S.finish)) buf = E.runFx(S.finish, buf, w, hh, { doc: S.doc });
+  return buf;
+}
 const shellOf = (fx) => ({ src: 0, crop: [0.5, 0.5, 1, 1], pos: [0.5, 0.5], rot: 0, scale: 1, op: 1, blend: 'source-over', vis: true, mask: { k: 'rect', th: 0.5, soft: 0.08, inv: false }, clips: [], fx: [fx] });
 const COARSE = window.matchMedia && matchMedia('(pointer: coarse)').matches;
 const ui = { tool: 'move', mode: 'push', brush: { r: 0.08, k: 0.85 }, A: null, showA: false, aspect: '1:1', long: 1600, lastMs: 0, draftDiv: 2, glide: null };
@@ -2146,8 +2190,7 @@ function draw() {
   if (finishOn()) {
     // paint over what is seen: the composite (cached while nothing under it changes), then the strokes
     if (gc) gc.style.display = 'none';
-    const w = k < 1 ? dw : W, hh = k < 1 ? dh : H, comp = compositeBuffer(w, hh);
-    const out = E.runFx(S.finish, comp, w, hh, { doc: S.doc });
+    const w = k < 1 ? dw : W, hh = k < 1 ? dh : H, out = finished(w, hh);
     if (!fcv || fcv.width !== w || fcv.height !== hh) fcv = E.mk(w, hh);
     const g = fcv.getContext('2d'), id = g.createImageData(w, hh), d = id.data;
     for (let i = 0; i < out.length; i += 4) { const a = out[i + 3]; if (!a) continue; const q = 255 / a; d[i] = out[i] * q; d[i + 1] = out[i + 1] * q; d[i + 2] = out[i + 2] * q; d[i + 3] = a; }
@@ -2815,6 +2858,7 @@ function setTool(t) {
   $('modes').hidden = t !== 'drag';
   $('brush').hidden = t !== 'drag' && t !== 'paint';
   $('paintModes').hidden = t !== 'paint';
+  $('paintTo').hidden = t !== 'paint' && t !== 'drag';
   $('cutModes').hidden = t !== 'scissors';
   ui.cutLine = null;
   $('regionBar').hidden = t !== 'region';
@@ -2840,8 +2884,8 @@ function renderFullFx() {
   box.innerHTML = '';
   if (!document.body.classList.contains('full')) return;
   const L = selL(); if (!L) return;
-  const ft = ui.tool === 'drag' ? 'drag' : 'paint', toAll = ft === 'paint' && ui.paintTo === 'all';
-  const fx = toAll ? finishFx() : [...L.fx].reverse().find((f) => f.t === ft);
+  const ft = ui.tool === 'drag' ? 'drag' : 'paint', toAll = ui.paintTo === 'all';
+  const fx = toAll ? (ft === 'paint' ? finishFx() : finishDragFx()) : [...L.fx].reverse().find((f) => f.t === ft);
   // before the first stroke the faders hold the values the first 筆 will take,
   // so the bar never changes height under the finger
   const P = fx ? fx.p : ft === 'paint' ? ui.paintP : null;
@@ -2977,8 +3021,8 @@ cv.addEventListener('pointerdown', (e) => {
   // drag / paint tool: add to the last 引きずり or 筆 of this layer, adding one if needed;
   // the brush paints the whole picture unless 選んだ層 is chosen
   const ft = ui.tool === 'paint' ? 'paint' : 'drag';
-  strokeFx = ft === 'paint' && ui.paintTo === 'all' ? finishFx() : [...L.fx].reverse().find((f) => f.t === ft);
-  if (strokeFx === S.finish && !S.finish.strokes.length) setTimeout(renderFullFx, 0);
+  strokeFx = ui.paintTo === 'all' ? (ft === 'paint' ? finishFx() : finishDragFx()) : [...L.fx].reverse().find((f) => f.t === ft);
+  if ((strokeFx === S.finish || strokeFx === S.finishDrag) && !strokeFx.strokes.length) setTimeout(renderFullFx, 0);
   if (!strokeFx) { strokeFx = E.newFx(ft, E.sources.length); if (ft === 'paint') Object.assign(strokeFx.p, ui.paintP); L.fx.push(strokeFx); renderSel(); renderLayers(); renderFullFx(); msg(layerLabel(S.sel) + 'に' + E.FX[ft].name + 'を足しました。'); }
   const p = docPt(e), m = ft === 'paint' ? ui.pmode : ui.mode;
   stroke = { m, r: ui.brush.r, k: ui.brush.k, pts: [p.u, p.v] };
@@ -3044,7 +3088,7 @@ cv.addEventListener('pointerleave', () => { if (!stroke) $('ring').hidden = true
 const hist = [];
 function stateText() {
   const o = E.serialize(S); o.aspect = ui.aspect;
-  if (S.finish && S.finish.strokes.length) { E.quantize({ layers: [shellOf(S.finish)] }); o.finish = E.serialize({ doc: S.doc, bg: S.bg, layers: [shellOf(S.finish)] }).layers[0].fx[0]; }
+  for (const [k, f] of [['finish', S.finish], ['finishDrag', S.finishDrag]]) if (f && f.strokes.length) { E.quantize({ layers: [shellOf(f)] }); o[k] = E.serialize({ doc: S.doc, bg: S.bg, layers: [shellOf(f)] }).layers[0].fx[0]; }
   const B = S.board; o.board = { on: B.on ? 1 : 0, n: B.n, x: Math.round(B.x * 1000) / 1000, y: Math.round(B.y * 1000) / 1000, t: B.t };
   const L = o.layers; delete o.layers;
   return JSON.stringify(o).slice(0, -1) + ',"layers":[\n' + L.map((l) => JSON.stringify(l)).join(',\n') + ']}';
@@ -3066,8 +3110,8 @@ function load(o) {
     ? { on: !!b.on, n: num(b.n, 1, -99999, 99999) | 0, x: num(b.x, 0.5, 0, 1), y: num(b.y, 0, 0, 1), t: Array.isArray(b.t) && b.t.length === 3 ? b.t.map((v) => num(v, -2, -2, 999) | 0) : [-2, -2, -2] }
     : { on: false, n: 1, x: 0.5, y: 0, t: [-2, -2, -2] };
   ui.glide = null;
-  S.finish = null; ui.comp = null;
-  if (Array.isArray(o.finish)) { try { S.finish = E.deserialize({ tsugime: 1, layers: [{ src: 0, fx: [o.finish] }] }).layers[0].fx[0] || null; } catch (_) { S.finish = null; } }
+  S.finish = null; S.finishDrag = null; ui.comp = null; ui.dragC = null;
+  for (const k of ['finish', 'finishDrag']) if (Array.isArray(o[k])) { try { S[k] = E.deserialize({ tsugime: 1, layers: [{ src: 0, fx: [o[k]] }] }).layers[0].fx[0] || null; } catch (_) { S[k] = null; } }
   ui.long = Math.max(S.doc[0], S.doc[1]);
   $('aspect').value = ui.aspect; $('long').value = [1600, 2400, 3200].includes(ui.long) ? ui.long : 1600; $('bg').value = S.bg;
   fitPreview(); panels(); req();
@@ -3115,9 +3159,10 @@ function renderFull() {
   if (S.board.on && GL.ok) { g.drawImage(GL.composite(boardItems(w, hh, false), S.bg, w, hh), 0, 0, w, hh); req(); }
   else E.render(S, g, w, hh, null, false);
   if (finishOn()) {
-    const keep = S.finish.__P;
-    const out = E.runFx(S.finish, E.premul(g.getImageData(0, 0, w, hh).data), w, hh, { doc: S.doc });
-    S.finish.__P = keep;
+    const keep = S.finish && S.finish.__P;
+    let out = E.premul(g.getImageData(0, 0, w, hh).data);
+    if (has(S.finishDrag)) out = E.runFx(S.finishDrag, out, w, hh, { doc: S.doc });
+    if (has(S.finish)) { out = E.runFx(S.finish, out, w, hh, { doc: S.doc }); S.finish.__P = keep; }
     const id = g.createImageData(w, hh), d = id.data;
     for (let i = 0; i < out.length; i += 4) { const a = out[i + 3]; if (!a) continue; const q = 255 / a; d[i] = out[i] * q; d[i + 1] = out[i + 1] * q; d[i + 2] = out[i + 2] * q; d[i + 3] = a; }
     g.putImageData(id, 0, 0);
