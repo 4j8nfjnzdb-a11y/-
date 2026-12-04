@@ -49,11 +49,12 @@ python3 tools/dock.py deploy ~/Downloads/bunki.dock
 ```
 
 `info` が答えない(純正のファームウェアのまま)なら、先に fm1-dock を入れる(本体のファームウェアが置き換わる。
-書き込む前に確認が出る。いまの最新リリースは v0.9.0):
+書き込む前に確認が出る。いまの最新リリースは v1.0.1。`--info` が `FM-1_921` 以外を名乗れば fm1-dock ではない):
 
 ```sh
-curl -L -o ~/Downloads/fm1-dock-0.9.0.fwsc https://github.com/joakimeriksson/fm1-dock/releases/download/v0.9.0/fm1-dock-0.9.0.fwsc
-python3 tools/fm1_install.py ~/Downloads/fm1-dock-0.9.0.fwsc
+python3 tools/fm1_install.py --info
+curl -L -o ~/Downloads/fm1-dock-1.0.1.fwsc https://github.com/joakimeriksson/fm1-dock/releases/download/v1.0.1/fm1-dock-1.0.1.fwsc
+caffeinate -i python3 tools/fm1_install.py ~/Downloads/fm1-dock-1.0.1.fwsc --yes; echo "exit $?"
 python3 tools/dock.py info
 python3 tools/dock.py deploy ~/Downloads/bunki.dock
 ```
@@ -116,6 +117,8 @@ git がある環境なら `bunki/fm1/deploy.sh`(`check` / 引数なしで deploy
 
 ## 確かめたこと(fm1-emu の中、fm1-dock 0.9.0 のリリースパッケージの上で)
 
+- fm1-dock 1.0.1 のリリースパッケージの上でも、bunki3.dock がそのまま入って鳴る(モジュールの形式は同じ ABI 2。
+  負荷は 1 音で 6.0 %、最悪 6.8 %)。作り直しはいらない。
 - 配置 → 起動 → MIDI とパネルで操作。落ちず、ブロックの遅れ 0 件。パネルを一通り使う演奏(R、KNOB2 と ALGORITHM を一緒に、
   ARP を 2 回、REC で記録 → ループ、ループ中に KNOB3・SEL・LFO・GLO、ARP の長押し)で、負荷は最悪 13.5 %(1 ブロック
   5.8 ms のうち)、クリップなし。最も重い組み合わせ(8 音 × 8 本・全部結合・64 回/秒・TIMBRE 層・C8 までの高音)は前の版で 51 %。
