@@ -1,0 +1,41 @@
+<div class="app">
+  <header class="top">
+    <h1>折返<span>orikaeshi</span></h1>
+    <p>ふたつの遅延ループが、自分の出力で自分を折り返して鳴りつづけます。その二つのスペクトルを、混ぜずに運んで出します。</p>
+  </header>
+
+  <div class="bar">
+    <button id="play" class="play" aria-pressed="false">▶ 鳴らす</button>
+    <button id="kick" class="btn">揺さぶる</button>
+    <div class="seg" id="listen" role="group" aria-label="聴く">
+      <button data-v="0" aria-pressed="true">運んだ音</button><button data-v="1">A</button><button data-v="2">B</button><button data-v="3">A｜B</button>
+    </div>
+    <button id="rec" class="btn" aria-pressed="false" hidden>録音</button><span id="rectime" class="num"></span>
+  </div>
+  <div class="scenes" id="scenes"></div>
+
+  <section class="view">
+    <div class="stage"><canvas id="cv" role="img" aria-label="A のスペクトルから B のスペクトルへ、質量が運ばれる道筋"></canvas></div>
+    <aside class="side">
+      <figure><canvas id="pa" role="img" aria-label="ループ A の位相図"></canvas><figcaption>A 位相図 <span id="ta" class="num"></span></figcaption></figure>
+      <figure><canvas id="pb" role="img" aria-label="ループ B の位相図"></canvas><figcaption>B 位相図 <span id="tb" class="num"></span></figcaption></figure>
+      <dl class="read">
+        <div><dt>隔たり</dt><dd id="dist" class="num">—</dd></div>
+        <div><dt>位置</dt><dd id="tpos" class="num">—</dd></div>
+      </dl>
+    </aside>
+  </section>
+  <p class="msg" id="msg" aria-live="polite">「鳴らす」で音が出ます。図は音を出す前から無音で動いています。</p>
+
+  <main class="desk">
+    <section class="strip la" id="la" aria-label="ループ A"><h2><i class="dot"></i>ループ A</h2></section>
+    <section class="strip mo" id="mo" aria-label="運び"><h2>運び</h2></section>
+    <section class="strip lb" id="lb" aria-label="ループ B"><h2><i class="dot"></i>ループ B</h2></section>
+  </main>
+
+  <footer>
+    <p>ループは y ← y + a(sin(g·(y[n−T] + 入力) + 偏り) − y)。T は y によって伸び縮みします（時間の歪み）。乱数は使っていません。同じ設定からは同じ音が出ます。</p>
+    <p>運びは各フレームで A と B の振幅スペクトルを周波数上の質量として、下から順に分位点どうしを結び（1 次元の最適輸送）、その道の途中に置きます。0 未満と 1 超えは道の延長で、帯域の端を越えたぶんは折り返します。ラベルを二度押すと初期値に戻ります。</p>
+  </footer>
+  <span class="sw" id="cA"></span><span class="sw" id="cB"></span><span class="sw" id="cI"></span><span class="sw" id="cZ"></span><span class="sw" id="cG"></span>
+</div>
