@@ -95,6 +95,35 @@ function render(set, sec = 6) {
   e.render(L, R, 128); test('stopped engine is silent and idle', L.every(v => v === 0), '');
 }
 
+// --- samples drive the loops ---
+{
+  const drums = (sec) => { const n = SR * sec, o = new Float32Array(n); let s = 7; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296 * 2 - 1; };
+    for (let i = 0; i < n; i++) { const t = i / SR, b = t * 4 % 4, ph = (t * 4) % 1; let v = 0;
+      if (b < 1 || (b >= 2 && b < 3)) v += 0.8 * Math.exp(-ph * 12) * Math.sin(2 * Math.PI * (50 + 120 * Math.exp(-ph * 30)) * ph / 4);
+      if (Math.floor(t * 8) % 2 === 1) v += 0.25 * rnd() * Math.exp(-((t * 8) % 1) * 30);
+      if (t % 2 > 1.5 && t % 2 < 1.75) v = 0; o[i] = v; }
+    return o; };
+  const env = (x) => { const W = 1200, o = []; for (let i = 0; i + W <= x.length; i += W) { let a = 0; for (let j = 0; j < W; j++) a += x[i + j] ** 2; o.push(Math.sqrt(a / W)); } return o; };
+  const corr = (a, b) => { const n = Math.min(a.length, b.length); let ma = 0, mb = 0; for (let i = 0; i < n; i++) { ma += a[i]; mb += b[i]; } ma /= n; mb /= n; let s = 0, x = 0, y = 0; for (let i = 0; i < n; i++) { s += (a[i] - ma) * (b[i] - mb); x += (a[i] - ma) ** 2; y += (b[i] - mb) ** 2; } return s / Math.sqrt(x * y + 1e-20); };
+  const src = drums(6);
+  const side = (a) => { const e = new D.Engine(SR); e.handle({ t: 'run', v: true }); e.handle({ t: 'set', v: { a, m: { couple: 0 }, o: { listen: 1 } } }); e.handle({ t: 'buf', side: 0, data: src });
+    const L = new Float32Array(128), R = new Float32Array(128), out = new Float32Array(src.length); for (let k = 0; k < src.length / 128; k++) { e.render(L, R, 128); out.set(L, k * 128); } return out; };
+  const driven = side({ gain: 1.7, inj: 2, band: 9000 }), over = side({ gain: 3.4, inj: 2 }), dry = side({ gain: 1.7, inj: 0, dry: 1 });
+  const cd = corr(env(src.subarray(SR)), env(driven.subarray(SR))), co = corr(env(src.subarray(SR)), env(over.subarray(SR)));
+  test('below its own oscillation, the loop follows the sample', cd > 0.9, `envelope correlation ${cd.toFixed(2)}`);
+  test('above it, the loop covers the sample', co < 0.7, `envelope correlation ${co.toFixed(2)}`);
+  let e = 0, r = 0; for (let i = SR; i < src.length; i++) { e += (dry[i] - 0.5 * src[i]) ** 2; r += (0.5 * src[i]) ** 2; }
+  test('dry 1 sends the sample itself', e / r < 1e-3, `rel err ${(e / r).toExponential(1)}`);
+  const en = new D.Engine(SR); en.handle({ t: 'buf', side: 1, data: src }); en.handle({ t: 'seek', side: 1, pos: 0.5 });
+  test('seek moves the playhead', Math.abs(en.status().hb - 0.5) < 1e-3, `at ${en.status().hb.toFixed(3)}`);
+}
+
+// --- the edge mark matches the loop ---
+for (const bias of [-1.1, 0.35, 1.1, 2.2]) {
+  const g = D.edge(bias), below = loopOut({ tau: 3.1, band: 9000, bias, gain: g * 0.95 }), above = loopOut({ tau: 3.1, band: 9000, bias, gain: g * 1.05 });
+  test(`edge at bias ${bias} (${g.toFixed(2)}): silent just below, sounding just above`, rms(below, SR) < 1e-3 && rms(above, SR) > 0.05, `${rms(below, SR).toExponential(1)} / ${rms(above, SR).toFixed(3)}`);
+}
+
 let fail = 0;
 for (const [s, l, i] of results) { console.log(s, l, i ? `— ${i}` : ''); if (s === 'FAIL') fail++; }
 console.log(fail ? `${fail} failed` : `all ${results.length} passed`);

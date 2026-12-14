@@ -1,7 +1,7 @@
 <div class="app">
   <header class="top">
     <h1>折返<span>orikaeshi</span></h1>
-    <p>ふたつの遅延ループが、自分の出力で自分を折り返して鳴りつづけます。その二つのスペクトルを、混ぜずに運んで出します。</p>
+    <p>ふたつの遅延ループが、自分の出力で自分を折り返して鳴りつづけます。それぞれに MP3 か WAV を一つずつ入れると、ループはその素材に駆動されます。二つのスペクトルは、混ぜずに運んで出します。</p>
   </header>
 
   <div class="bar">
@@ -25,16 +25,16 @@
       </dl>
     </aside>
   </section>
-  <p class="msg" id="msg" aria-live="polite">「鳴らす」で音が出ます。図は音を出す前から無音で動いています。</p>
+  <p class="msg" id="msg" aria-live="polite">ループ A と B に素材を一つずつ入れられます（MP3 / WAV、下の欄か波形の枠へ）。入れなくても、ループは自分だけで鳴ります。「鳴らす」で音が出ます。</p>
 
   <main class="desk">
-    <section class="strip la" id="la" aria-label="ループ A"><h2><i class="dot"></i>ループ A</h2></section>
+    <section class="strip la" id="la" aria-label="ループ A"><h2><i class="dot"></i>ループ A</h2><div class="slot" id="slot-a"><canvas class="wave" id="wv-a" role="img" aria-label="素材 A の波形。押した位置から再生"></canvas><div class="srow"><label class="btn" for="file-a">MP3 / WAV</label><span class="fname" id="fn-a">素材なし</span><button class="btn" id="clr-a" hidden>外す</button></div><input type="file" id="file-a" accept=".mp3,.wav,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/wave" hidden></div></section>
     <section class="strip mo" id="mo" aria-label="運び"><h2>運び</h2></section>
-    <section class="strip lb" id="lb" aria-label="ループ B"><h2><i class="dot"></i>ループ B</h2></section>
+    <section class="strip lb" id="lb" aria-label="ループ B"><h2><i class="dot"></i>ループ B</h2><div class="slot" id="slot-b"><canvas class="wave" id="wv-b" role="img" aria-label="素材 B の波形。押した位置から再生"></canvas><div class="srow"><label class="btn" for="file-b">MP3 / WAV</label><span class="fname" id="fn-b">素材なし</span><button class="btn" id="clr-b" hidden>外す</button></div><input type="file" id="file-b" accept=".mp3,.wav,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/wave" hidden></div></section>
   </main>
 
   <footer>
-    <p>ループは y ← y + a(sin(g·(y[n−T] + 入力) + 偏り) − y)。T は y によって伸び縮みします（時間の歪み）。乱数は使っていません。同じ設定からは同じ音が出ます。</p>
+    <p>ループは y ← y + a(sin(g·(y[n−T] + 注入·素材 + ほかの入力) + 偏り) − y)。素材は折りの内側に入るので、ループに混ぜるのではなくループを揺らします。折りが境目より低いとループは素材が来たときだけ鳴り、高いと自分の発振が素材を覆います。境目は、休止点 y = sin(g·y + 偏り) の傾き g·cos(g·y + 偏り) が −1 を割る折りの値で、偏りによって動きます（折りのフェーダーの縦線）。遅延と帯域は境目を少し押し上げるだけなので、計算に入れていません。素材はステレオでもモノラルにして使います。T は y によって伸び縮みします（時間の歪み）。乱数は使っていません。同じ設定からは同じ音が出ます。</p>
     <p>運びは各フレームで A と B の振幅スペクトルを周波数上の質量として、下から順に分位点どうしを結び（1 次元の最適輸送）、その道の途中に置きます。0 未満と 1 超えは道の延長で、帯域の端を越えたぶんは折り返します。ラベルを二度押すと初期値に戻ります。</p>
   </footer>
   <span class="sw" id="cA"></span><span class="sw" id="cB"></span><span class="sw" id="cI"></span><span class="sw" id="cZ"></span><span class="sw" id="cG"></span>

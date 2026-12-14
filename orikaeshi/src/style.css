@@ -71,7 +71,8 @@ button{cursor:pointer}
 .f{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:8px;padding:2px 0}
 .f .l{font-size:15px;cursor:pointer;user-select:none;-webkit-user-select:none}
 .f output{font-size:14px;color:var(--dim)}
-.f input{grid-column:1/-1}
+.f .rng{grid-column:1/-1;position:relative;display:block}
+.mk{position:absolute;top:7px;width:2px;height:26px;margin-left:-1px;background:var(--ink);opacity:.45;pointer-events:none}
 .f small{grid-column:1/-1;font-size:13px;color:var(--dim);margin-top:-6px;line-height:1.4}
 .f .seg{grid-column:1/-1;margin:4px 0}
 .f .seg button{min-height:40px;flex:1}
@@ -84,5 +85,12 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
 .lb input[type=range]::-webkit-slider-thumb{background:var(--b);box-shadow:0 0 0 1px var(--b)}
 .la input[type=range]::-moz-range-thumb{background:var(--a)}.lb input[type=range]::-moz-range-thumb{background:var(--b)}
 
+
+.slot{margin:2px 0 8px}
+.wave{display:block;width:100%;height:64px;background:var(--well);border-radius:4px;cursor:pointer;touch-action:none}
+.strip.drag .wave{outline:2px dashed var(--ink);outline-offset:-4px}
+.srow{display:flex;align-items:center;gap:8px;margin-top:6px}
+.srow .btn{display:inline-flex;align-items:center;font-size:15px;padding:0 12px}
+.fname{flex:1;font-size:14px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 footer{border-top:1px solid var(--line);padding-top:10px;color:var(--dim);font-size:14px}
 footer p{margin:0 0 8px;max-width:80ch}

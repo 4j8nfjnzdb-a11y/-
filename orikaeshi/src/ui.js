@@ -13,8 +13,10 @@ const sg=v=>(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(2);
 
 // ---------- faders ----------
 const LOOP_F=[
+  {k:'inj',l:'注入',min:0,max:4,fmt:f2,hint:'素材をループの折りの内側に足す量。'},
+  {k:'dry',l:'素通し',min:0,max:1,fmt:f2,hint:'素材をループを通さず運びへ送る割合。'},
   {k:'tau',l:'遅延',min:0.1,max:400,log:1,fmt:v=>(v<10?v.toFixed(2):v.toFixed(1))+' ms',hint:'一周の長さ。だいたい 2 周ぶんが一つの周期になります。'},
-  {k:'gain',l:'折り',min:0,max:10,fmt:f2,hint:'2 前後より下は止まり（固定点）、上げると周期、さらに上げると乱れます。'},
+  {k:'gain',l:'折り',min:0,max:10,fmt:f2,hint:'縦線（境目）より下ではループは止まり、素材が来たときだけ鳴ります。上ではループ自身が発振し、さらに上げると乱れます。境目は偏りで動きます。'},
   {k:'bias',l:'偏り',min:-3.14,max:3.14,fmt:sg},
   {k:'band',l:'帯域',min:50,max:16000,log:1,fmt:hz},
   {k:'warp',l:'時間の歪み',min:0,max:2,fmt:v=>v.toFixed(2)+' oct',hint:'自分の出力で遅延時間を曲げます。'},
@@ -29,7 +31,10 @@ const MORPH_F=[
   {g:'o',k:'level',l:'音量',min:0,max:2,fmt:f2},
 ];
 const DEF={a:DSP.LOOP_A,b:DSP.LOOP_B,m:DSP.MORPH_DEF,o:DSP.OUT_DEF};
-const fresh=()=>({a:{...DEF.a},b:{...DEF.b},m:{...DEF.m},o:{...DEF.o}});
+// a side with a sample starts driven: the loop sits a little below its own oscillation, so it sounds when the sample comes
+const driven=bias=>({gain:Math.round(edgeOf(bias)*85)/100,inj:2,band:9000});
+const SMP=[null,null];
+const fresh=()=>({a:{...DEF.a,...(SMP[0]?driven(DEF.a.bias):{})},b:{...DEF.b,...(SMP[1]?driven(DEF.b.bias):{})},m:{...DEF.m},o:{...DEF.o}});
 let ST=fresh();
 const KEY='orikaeshi.v1';
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s)for(const g in ST)for(const k in ST[g])if(s[g]&&typeof s[g][k]==='number'&&isFinite(s[g][k]))ST[g][k]=s[g][k]}catch(e){}
@@ -43,7 +48,7 @@ function build(host,group,defs){
   host.insertAdjacentHTML('beforeend',defs.map(d=>{
     const g=d.g||group,id=`${g}-${d.k}`;
     if(d.seg)return `<div class="f"><span class="l">${d.l}</span><span></span><div class="seg" id="${id}" role="group" aria-label="${d.l}">${d.seg.map(([t,v])=>`<button data-v="${v}">${t}</button>`).join('')}</div></div>`;
-    return `<label class="f"><span class="l" data-reset="${id}">${d.l}</span><output id="${id}-o"></output><input type="range" id="${id}" min="0" max="1000" step="1">${d.hint&&group!=='b'?`<small>${d.hint}</small>`:''}</label>`;
+    return `<label class="f"><span class="l" data-reset="${id}">${d.l}</span><output id="${id}-o"></output><span class="rng"><input type="range" id="${id}" min="0" max="1000" step="1">${d.k==='gain'?`<i class="mk" id="${id}-mk"></i>`:''}</span>${d.hint&&group!=='b'?`<small>${d.hint}</small>`:''}</label>`;
   }).join(''));
   for(const d of defs){
     const g=d.g||group,id=`${g}-${d.k}`,el=$(id);
@@ -51,12 +56,20 @@ function build(host,group,defs){
       ST[g][d.k]=v;
       if(d.seg){for(const b of el.children)b.setAttribute('aria-pressed',String(+b.dataset.v===v))}
       else{el.value=String(Math.round(toPos(d,v)));$(id+'-o').textContent=d.fmt(v)}
+      if((g==='a'||g==='b')&&(d.k==='gain'||d.k==='bias'))showEdge(g);
       if(!quiet){send({t:'p',k:`${g}.${d.k}`,v});save();markScene(null)}
     }};
     ctrls.push(c);
     if(d.seg)el.addEventListener('click',e=>{const b=e.target.closest('button');if(b)c.set(+b.dataset.v)});
     else el.addEventListener('input',()=>c.set(toVal(d,+el.value)));
   }
+}
+// the edge of the loop's own oscillation, as a mark on its 折り fader
+const EDGE=new Map(),edgeOf=b=>{const k=b.toFixed(3);if(!EDGE.has(k))EDGE.set(k,DSP.edge(b));return EDGE.get(k)};
+function showEdge(g){
+  const e=edgeOf(ST[g].bias),gd=LOOP_F.find(d=>d.k==='gain'),mk=$(`${g}-gain-mk`);if(!mk)return;
+  mk.style.left=`calc(11px + (100% - 22px) * ${toPos(gd,e)/1000})`;
+  $(`${g}-gain-o`).textContent=`${gd.fmt(ST[g].gain)}（境目 ${e.toFixed(2)}）`;
 }
 build($('la'),'a',LOOP_F);build($('mo'),'m',MORPH_F);build($('lb'),'b',LOOP_F);
 // press a label twice to reset that fader
@@ -65,7 +78,7 @@ document.addEventListener('click',e=>{
   const l=e.target.closest('[data-reset]');if(!l)return;
   e.preventDefault();
   const now=Date.now();
-  if(lastL===l&&now-lastT<450){const c=ctrls.find(c=>`${c.g}-${c.d.k}`===l.dataset.reset);if(c)c.set(DEF[c.g][c.d.k]);lastL=null}
+  if(lastL===l&&now-lastT<450){const c=ctrls.find(c=>`${c.g}-${c.d.k}`===l.dataset.reset);if(c)c.set(fresh()[c.g][c.d.k]);lastL=null}
   else{lastL=l;lastT=now}
 });
 const syncAll=()=>{for(const c of ctrls)c.set(ST[c.g][c.d.k],true);for(const b of $('listen').children)b.setAttribute('aria-pressed',String(+b.dataset.v===ST.o.listen))};
@@ -127,6 +140,7 @@ async function ensureAudio(){
     sp.connect(outGain);
   }
   send({t:'set',v:ST});
+  for(const i of [0,1])if(SMP[i])send({t:'buf',side:i,data:SMP[i].data});
 }
 $('play').addEventListener('click',async()=>{
   try{await ensureAudio();if(ctx.state!=='running')await ctx.resume()}catch(e){msg('このブラウザでは音を出せませんでした。');return}
@@ -159,6 +173,73 @@ $('rec').addEventListener('click',async()=>{
   recTick=setInterval(()=>{const s=Math.floor((Date.now()-recStart)/1000);$('rectime').textContent=`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`},500);
   if(!playing)$('play').click();
 });
+
+// ---------- samples ----------
+const SIDES=['a','b'],NAMES=['A','B'];
+const decode=ab=>new Promise((res,rej)=>{const p=ctx.decodeAudioData(ab,res,rej);if(p&&p.then)p.then(res,rej)});
+// remembered between visits, in this browser only
+const IDB={
+  db:null,
+  async open(){if(this.db)return this.db;if(!window.indexedDB)throw new Error('no idb');this.db=await new Promise((res,rej)=>{const r=indexedDB.open('orikaeshi',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});return this.db},
+  async op(mode,f){const db=await this.open();return new Promise((res,rej)=>{const tx=db.transaction('files',mode),r=f(tx.objectStore('files'));tx.oncomplete=()=>res(r&&r.result);tx.onerror=()=>rej(tx.error)})},
+  get(k){return this.op('readonly',s=>s.get(k)).catch(()=>null)},
+  put(k,v){return this.op('readwrite',s=>s.put(v,k)).catch(()=>null)},
+  del(k){return this.op('readwrite',s=>s.delete(k)).catch(()=>null)},
+};
+async function readSample(bytes){
+  await ensureAudio();
+  const audio=await decode(bytes.slice(0));
+  const n=Math.min(audio.length,Math.round(audio.sampleRate*600)),ch=audio.numberOfChannels,data=new Float32Array(n);
+  for(let c=0;c<ch;c++){const d=audio.getChannelData(c);for(let i=0;i<n;i++)data[i]+=d[i]/ch}
+  // peaks for the waveform
+  const P=600,pk=new Float32Array(P*2),step=n/P;
+  for(let j=0;j<P;j++){let lo=0,hi=0;const e=Math.min(n,Math.floor((j+1)*step));for(let i=Math.floor(j*step);i<e;i++){const v=data[i];if(v<lo)lo=v;else if(v>hi)hi=v}pk[j*2]=lo;pk[j*2+1]=hi}
+  return {data,pk,sec:n/audio.sampleRate,cut:audio.length>n};
+}
+function showSample(i){
+  const g=SIDES[i],s=SMP[i];
+  $('fn-'+g).textContent=s?`${s.name}（${s.sec<60?s.sec.toFixed(1)+' 秒':Math.floor(s.sec/60)+' 分 '+Math.round(s.sec%60)+' 秒'}）`:'素材なし';
+  $('clr-'+g).hidden=!s;drawWave(i);
+}
+async function loadFile(i,file){
+  if(!file)return;
+  if(!/\.(mp3|wav|wave)$/i.test(file.name)&&!/audio\/(mpeg|mp3|wav|x-wav|wave|vnd\.wave)/i.test(file.type)){msg('MP3 か WAV のファイルを選んでください。');return}
+  const g=SIDES[i];msg(`「${file.name}」を読んでいます…`);
+  try{
+    const bytes=await file.arrayBuffer();
+    const r=await readSample(bytes);
+    const was=SMP[i];SMP[i]={name:file.name,...r};
+    send({t:'buf',side:i,data:r.data});showSample(i);
+    IDB.put(g,{name:file.name,bytes});
+    let note='';
+    const ed=edgeOf(ST[g].bias);
+    if(!was&&ST[g].gain>=ed){
+      const dv=driven(ST[g].bias);
+      for(const k in dv){const c=ctrls.find(c=>c.g===g&&c.d.k===k);if(c)c.set(dv[k])}
+      note=`ループ ${NAMES[i]} は自分で発振していたので、素材に駆動される側へ移しました（折り ${dv.gain.toFixed(2)}、境目 ${ed.toFixed(2)} の手前。注入 ${dv.inj.toFixed(2)}、帯域 ${hz(dv.band)}）。折りを境目より上げると、ループ自身の発振が素材を覆います。`;
+    }
+    msg(`${NAMES[i]} に「${file.name}」を入れました。${r.cut?'10 分を超えたぶんは使いません。':''}${note}`);
+  }catch(e){msg(`「${file.name}」を読み込めませんでした。MP3 か WAV で、ブラウザが再生できるものを選んでください。`)}
+}
+for(const [i,g] of SIDES.entries()){
+  const inp=$('file-'+g),wv=$('wv-'+g),strip=$('l'+g);
+  inp.addEventListener('change',()=>{loadFile(i,inp.files[0]);inp.value=''});
+  $('clr-'+g).addEventListener('click',()=>{SMP[i]=null;send({t:'buf',side:i,data:null});showSample(i);IDB.del(g);msg(`${NAMES[i]} の素材を外しました。ループはいまの設定のまま、自分だけで鳴るか止まります。`)});
+  const seek=e=>{const r=wv.getBoundingClientRect(),pos=clamp((e.clientX-r.left)/r.width,0,0.9999);send({t:'seek',side:i,pos});if(lastSt)lastSt[i?'hb':'ha']=pos;drawWave(i)};
+  wv.addEventListener('pointerdown',e=>{if(!SMP[i]){inp.click();return}wv.setPointerCapture(e.pointerId);seek(e)});
+  wv.addEventListener('pointermove',e=>{if(wv.hasPointerCapture(e.pointerId))seek(e)});
+  strip.addEventListener('dragover',e=>{e.preventDefault();strip.classList.add('drag')});
+  strip.addEventListener('dragleave',()=>strip.classList.remove('drag'));
+  strip.addEventListener('drop',e=>{e.preventDefault();strip.classList.remove('drag');const f=e.dataTransfer&&e.dataTransfer.files[0];if(f)loadFile(i,f)});
+}
+(async()=>{
+  const got=[];
+  for(const [i,g] of SIDES.entries()){
+    const r=await IDB.get(g);if(!r||!r.bytes)continue;
+    try{const s=await readSample(r.bytes);SMP[i]={name:r.name,...s};send({t:'buf',side:i,data:s.data});showSample(i);got.push(`${NAMES[i]}「${r.name}」`)}catch(e){}
+  }
+  if(got.length)msg(`前回の素材を戻しました：${got.join('、')}。`);
+})();
 
 // ---------- drawing ----------
 const cv=$('cv'),g2=cv.getContext('2d'),pa=$('pa'),pb=$('pb');
@@ -223,6 +304,15 @@ function drawPortrait(c,pts,colr){
   const s=W*0.46;for(let i=0;i<pts.length;i+=2){const x=W/2+pts[i]*s,y=H/2-pts[i+1]*s;i?g.lineTo(x,y):g.moveTo(x,y)}
   g.stroke();g.globalAlpha=1;
 }
+function drawWave(i){
+  const c=$('wv-'+SIDES[i]),[W,H,d]=fit(c),g=c.getContext('2d'),s=SMP[i];
+  g.clearRect(0,0,W,H);
+  if(!s){g.fillStyle=col('cI');g.globalAlpha=0.55;g.font=`${13*d}px ${getComputedStyle(document.body).fontFamily}`;g.textAlign='center';g.textBaseline='middle';g.fillText('MP3 / WAV を入れる（ここにドロップも可）',W/2,H/2);g.globalAlpha=1;return}
+  const P=s.pk.length/2;g.fillStyle=col(i?'cB':'cA');
+  for(let j=0;j<P;j++){const x=j/P*W,y0=H/2-s.pk[j*2+1]*H*0.46,y1=H/2-s.pk[j*2]*H*0.46;g.fillRect(x,y0,Math.max(1,W/P),Math.max(1,y1-y0))}
+  const h=lastSt?lastSt[i?'hb':'ha']:-1;
+  if(h>=0){g.fillStyle=col('cI');g.fillRect(h*W-d,0,2*d,H)}
+}
 function readouts(st){
   $('dist').textContent=ST.m.geo>0.5?`${st.dist.toFixed(2)} oct`:hz(st.dist);
   $('tpos').textContent=Math.abs(st.tL-st.tR)<0.005?f2(st.tL):`${f2(st.tL)} / ${f2(st.tR)}`;
@@ -240,11 +330,11 @@ function frame(now){
   let st=null;
   if(playing&&STATUS){if(fresh1){st=STATUS;fresh1=false}}
   else if(!still||!lastSt)st=stepPreview(Math.round(dt*48000));
-  if(st){lastSt=st;drawView(st);drawPortrait(pa,st.pa,col('cA'));drawPortrait(pb,st.pb,col('cB'));readouts(st)}
+  if(st){lastSt=st;drawView(st);drawPortrait(pa,st.pa,col('cA'));drawPortrait(pb,st.pb,col('cB'));readouts(st);if(SMP[0])drawWave(0);if(SMP[1])drawWave(1)}
   requestAnimationFrame(frame);
 }
 syncAll();
 drawView(lastSt);drawPortrait(pa,lastSt.pa,col('cA'));drawPortrait(pb,lastSt.pb,col('cB'));readouts(lastSt);
 requestAnimationFrame(frame);
-const ro=new ResizeObserver(()=>{if(lastSt){drawView(lastSt);drawPortrait(pa,lastSt.pa,col('cA'));drawPortrait(pb,lastSt.pb,col('cB'))}});ro.observe(cv);
+const ro=new ResizeObserver(()=>{drawWave(0);drawWave(1);if(lastSt){drawView(lastSt);drawPortrait(pa,lastSt.pa,col('cA'));drawPortrait(pb,lastSt.pb,col('cB'))}});ro.observe(cv);ro.observe($('wv-a'));
 }

@@ -11,6 +11,9 @@
 //      be fed back into both (reentry, after the STFT latency).
 //   3. control: the morph position can be pushed by the loops' loudness ratio
 //      (steer), and the loudness depends on the morph once reentry is up.
+// A loaded sample (one per side, looped) is added inside the fold of its
+// loop (inject), so it drives the loop rather than being mixed over it; it
+// can also be sent to the morph directly (dry).
 //
 // The morph is a transport, not a mix: each frame the magnitude spectra of A
 // and B are read as two distributions of mass over frequency and matched
@@ -47,10 +50,31 @@ function ORIKAESHI_DSP(){
   }
 
   // fader values; tau in ms, band in Hz
-  const LOOP_A={tau:3.1,gain:3.4,bias:0.35,band:2600,warp:0};
-  const LOOP_B={tau:11,gain:4,bias:1.1,band:500,warp:0};
+  const LOOP_A={inj:1,dry:0,tau:3.1,gain:3.4,bias:0.35,band:2600,warp:0};
+  const LOOP_B={inj:1,dry:0,tau:11,gain:4,bias:1.1,band:500,warp:0};
   const MORPH_DEF={t:0.5,spread:0.12,steer:0,reentry:0,couple:0.05,geo:1};
   const OUT_DEF={level:1,listen:0};
+
+  // The lowest gain at which a resting point of the loop (y = sin(g*y + bias))
+  // turns oscillatory, i.e. its slope g*cos(g*y + bias) passes -1. Below it the
+  // loop is silent unless something drives it; above it, it sounds by itself.
+  // It ignores delay and band, which only push the real edge a little higher.
+  function edge(bias){
+    const N=600;
+    for(let g=0.02;g<=10;g+=0.01){
+      let prev=null;
+      for(let i=0;i<=N;i++){
+        const y=-1.2+2.4*i/N,f=Math.sin(g*y+bias)-y;
+        if(prev!==null&&(f<0)!==(prev<0)){
+          let a=y-2.4/N,b=y;const fa=Math.sin(g*a+bias)-a;
+          for(let k=0;k<40;k++){const m=(a+b)/2,fm=Math.sin(g*m+bias)-m;if((fm<0)===(fa<0))a=m;else b=m}
+          const ys=(a+b)/2;if(g*Math.cos(g*ys+bias)<-1)return Math.round(g*100)/100;
+        }
+        prev=f;
+      }
+    }
+    return 10;
+  }
 
   // ---------- one nonlinear delay loop ----------
   class Loop{
@@ -233,6 +257,8 @@ function ORIKAESHI_DSP(){
       this.A=new Loop(sr,0.013);this.B=new Loop(sr,-0.021);this.S=new Spectral(sr);
       this.P={a:Object.assign({},LOOP_A),b:Object.assign({},LOOP_B),m:Object.assign({},MORPH_DEF),o:Object.assign({},OUT_DEF)};
       this.qa={};this.qb={};this.dirty=true;this.peak=0;
+      // the two samples: mono, looped
+      this.smp=[{buf:null,ph:0},{buf:null,ph:0}];this.ij=[1,1];this.dr=[0,0];
       const sm=1-Math.exp(-1/(0.04*sr));this.sm=sm;
       // phase portraits: (y, y delayed) pairs
       this.SC=1024;this.sc=[new Float32Array(this.SC*2),new Float32Array(this.SC*2)];this.scw=[0,0];this.scd=[0,0];
@@ -245,6 +271,8 @@ function ORIKAESHI_DSP(){
       else if(d.t==='set'){for(const g in d.v)if(this.P[g])Object.assign(this.P[g],d.v[g]);this.dirty=true}
       else if(d.t==='run')this.run=!!d.v;
       else if(d.t==='kick')this.kick=0;
+      else if(d.t==='buf'){const s=this.smp[d.side];s.buf=d.data&&d.data.length>1?d.data:null;s.ph=0}
+      else if(d.t==='seek'){const s=this.smp[d.side];if(s.buf)s.ph=Math.floor(clamp(d.pos,0,0.9999)*s.buf.length)}
     }
     prepare(){
       const sr=this.sr;
@@ -259,12 +287,19 @@ function ORIKAESHI_DSP(){
       if(this.dirty)this.prepare();
       const P=this.P,M=P.m,A=this.A,B=this.B,S=this.S,sm=this.sm,sr=this.sr;
       const target=this.run?1:0,lv=P.o.level,listen=Math.round(P.o.listen);
-      const c=M.couple,re=M.reentry;
+      const c=M.couple,re=M.reentry,sa=this.smp[0],sb=this.smp[1];
+      const tia=P.a.inj,tib=P.b.inj,tda=P.a.dry,tdb=P.b.dry;
       for(let i=0;i<n;i++){
         let ka=0;
         if(this.kick>=0){const n2=this.kick++;ka=0.9*Math.exp(-n2/(0.004*sr))*Math.sin(n2*0.11);if(n2>sr*0.05)this.kick=-1}
+        let va=0,vb=0;
+        if(sa.buf){va=sa.buf[sa.ph];if(++sa.ph>=sa.buf.length)sa.ph=0}
+        if(sb.buf){vb=sb.buf[sb.ph];if(++sb.ph>=sb.buf.length)sb.ph=0}
+        const ij=this.ij,dr=this.dr;
+        ij[0]+=(tia-ij[0])*sm;ij[1]+=(tib-ij[1])*sm;dr[0]+=(tda-dr[0])*sm;dr[1]+=(tdb-dr[1])*sm;
         const ya=A.y,yb=B.y,z=this.z*re;
-        const oa=A.tick(c*yb+z+ka,this.qa,sm),ob=B.tick(c*ya-z-ka,this.qb,sm);
+        const la=A.tick(c*yb+z+ka+ij[0]*va,this.qa,sm),lb=B.tick(c*ya-z-ka+ij[1]*vb,this.qb,sm);
+        const oa=la+dr[0]*(va-la),ob=lb+dr[1]*(vb-lb);
         S.tick(oa*0.5,ob*0.5,M);
         let l=S.o[0],r=S.o[1];
         this.z=0.5*(l+r);
@@ -290,12 +325,13 @@ function ORIKAESHI_DSP(){
     status(){
       const S=this.S;S.want=true;this.k++;
       const port=s=>{const a=this.sc[s],w=this.scw[s],o=new Float32Array(this.SC*2);for(let i=0;i<this.SC;i++){const j=(w+i)%this.SC;o[i*2]=a[j*2];o[i*2+1]=a[j*2+1]}return o};
-      const st={k:this.k,pk:this.peak,ta:this.A.T*1000/this.sr,tb:this.B.T*1000/this.sr,pa:port(0),pb:port(1),
+      const hd=s=>s.buf?s.ph/s.buf.length:-1;
+      const st={k:this.k,pk:this.peak,ha:hd(this.smp[0]),hb:hd(this.smp[1]),ta:this.A.T*1000/this.sr,tb:this.B.T*1000/this.sr,pa:port(0),pb:port(1),
         tL:S.tUsed[0],tR:S.tUsed[1],dist:S.dist,rho:S.rho,sa:S.SA,sb:S.SB};
       if(S.ready){st.qA=S.qA.slice();st.qB=S.qB.slice();st.bA=S.bA.slice();st.bB=S.bB.slice();st.bO=S.bO.slice()}
       return st;
     }
   }
-  return{Engine,Loop,Spectral,LOOP_A,LOOP_B,MORPH_DEF,OUT_DEF,makeFFT};
+  return{Engine,Loop,Spectral,edge,LOOP_A,LOOP_B,MORPH_DEF,OUT_DEF,makeFFT};
 }
 if(typeof module!=='undefined')module.exports=ORIKAESHI_DSP;
